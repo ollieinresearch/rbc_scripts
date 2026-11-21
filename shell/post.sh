@@ -18,11 +18,11 @@ load_modules
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK NUMEXPR_MAX_THREADS=$SLURM_CPUS_PER_TASK
 
 post_process
-if [[ -n $SNAPSHOTS ]]; then
-    load_modules_plotting
-    export OMP_NUM_THREADS=1
-    plot_snapshots
-    load_modules
-fi
+# if [[ -n $SNAPSHOTS ]]; then
+#     load_modules_plotting
+#     export OMP_NUM_THREADS=1
+#     plot_snapshots
+#     load_modules
+# fi
 # backup_and_prune
 collect_results

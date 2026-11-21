@@ -20,8 +20,8 @@ import traceback
 
 from rbc import cases as rc
 from rbc.plots.common import add_errorbar_arg
-from rbc.plots import (boundary_layers, contour, exponents, fixed, param_grid, pr_decay, reduced, resolution,
-                       scaling)
+from rbc.plots import (boundary_layers, contour, exponents, fixed, growth_decay, param_grid, pr_decay, reduced,
+                       resolution, scaling)
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -63,6 +63,8 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "comp", "--fit", "quadratic"] + res),
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
+            (growth_decay.main, [] + res),
+            (growth_decay.main, ["--compensated"] + res),
             (reduced.main, [] + res),
             (exponents.main, ["--surface", "2"] + res),
             (contour.main, [] + res),
@@ -78,13 +80,16 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "comp", "--fit", "quadratic"] + res),
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
+            (growth_decay.main, [] + res),
+            (growth_decay.main, ["--compensated"] + res),
+            (growth_decay.main, ["--q", "Re"] + res),
             (reduced.main, [] + res),
             (exponents.main, ["--surface", "2"] + res),
             (boundary_layers.main, ["ratio"] + res),
             (resolution.main, ["study"] + res),
             (contour.main, [] + res),
         ]
-    bars = {scaling.main, fixed.main, pr_decay.main, reduced.main, exponents.main}
+    bars = {scaling.main, fixed.main, pr_decay.main, growth_decay.main, reduced.main, exponents.main}
     for fn, args in jobs:
         try:
             fn(args + common + (["--errorbars", a.errorbars] if fn in bars else []))

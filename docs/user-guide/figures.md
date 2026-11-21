@@ -161,6 +161,33 @@ python -m rbc.plots.pr_decay
 python -m rbc.plots.pr_decay --ref-pr -0.5 --guides 0.2 0.5
 ```
 
+## How Nu − 1 and Re Pr grow with Ra and decay with Pr
+
+{mod}`rbc.plots.growth_decay` ({ref}`example <sphx_glr_gallery_auto_examples_plot_growth_decay.py>`)
+
+Four panels for $Q = Nu-1$, or $Q = Re\,Pr$ with `--q Re`. The right column is the
+Pr-decay figure: $Q/Q_{Pr=1}$ against Pr, one curve per Ra, with the local Pr exponent
+below it. The left column does the same along Ra: each fixed-Pr curve divided by its value
+at the smallest Ra of the grid (`--ref-ra` to change it), so every curve starts at 1 on
+the left edge; a Pr without a run there is left out and listed. For display only, the left
+column is also divided by $(Ra/Ra_\text{ref})^{c}$ (`--ra-comp`; 1/3 for $Nu-1$, where the
+high-Ra data settle, and 0 for $Re\,Pr$), so a flat curve means a local exponent of $c$.
+The bottom panels always show the exponents of $Q$ itself: $\beta$ and $\alpha$ for
+$Nu-1$, and $\gamma_4$ and $\gamma_3+1$ for $Re\,Pr$ (Shishkina & Lohse 2024 notation,
+$Re \sim Pr^{\gamma_3}Ra^{\gamma_4}$).
+
+Guides: the low-Pr Grossmann–Lohse exponents ($\text{I}_l$, $\text{II}_l$, $\text{IV}_l$;
+for $Re\,Pr$ the Pr guides are the Re exponents plus 1) and, on both $Nu-1$ panels, 1/3.
+`--compensated` adds the local Ra exponent of the Shishkina–Lohse prediction
+$Nu \sim Pr^{1/2}Ra^{1/2}/(\log Ra)^2$, which is $1/2 - 2/\ln Ra$ (0.326 at $10^5$, 0.376
+at $10^7$, 0.403 at $10^9$); it is defined for $Nu-1$ only.
+
+```bash
+python -m rbc.plots.growth_decay
+python -m rbc.plots.growth_decay --compensated
+python -m rbc.plots.growth_decay --q Re
+```
+
 ## Nu − 1 against Ra Pr^a along slices
 
 {mod}`rbc.plots.reduced` ({ref}`example <sphx_glr_gallery_auto_examples_plot_reduced.py>`)
