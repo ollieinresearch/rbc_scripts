@@ -2,7 +2,9 @@
 
 Prints ``<index> <sim_time> <path>`` for ``determine_ic`` in ``shell/workflow.sh`` and
 points ``restart/restart.h5`` at the chosen set. State sets that cannot be read (for
-example from a job killed mid-write) are skipped. Usage::
+example from a job killed mid-write) are skipped. If ``state/`` has no readable set, the
+run's ``archive/state.h5`` (written by :mod:`rbc.housekeeping`; the only checkpoint a run
+copied back from project space has) is used. Usage::
 
     python -m rbc.restart RUN_DIR [--time T]     # T = 0 -> latest write
     python -m rbc.restart RUN_DIR --from OTHER_RUN --shape NX NY NZ
@@ -87,7 +89,7 @@ def choose(run: Path, time: float = 0.0):
     Raises
     ------
     FileNotFoundError
-        If no set is readable.
+        If no set is readable and there is no readable ``archive/state.h5``.
     """
     for p in reversed(set_files(run / "state", "state")):
         t = readable(p)
@@ -99,11 +101,17 @@ def choose(run: Path, time: float = 0.0):
         if t[0] <= time + 1e-12 or p == set_files(run / "state", "state")[0]:
             i = int(np.argmin(np.abs(t - time)))
             return i, float(t[i]), p
-    raise FileNotFoundError(f"no readable state files in {run / 'state'}")
+    arch = run / "archive" / "state.h5"
+    t = readable(arch) if arch.exists() else None
+    if t is not None:
+        print(f"restart: no readable set in {run / 'state'}; using {arch}", file=sys.stderr)
+        return len(t) - 1, float(t[-1]), arch
+    raise FileNotFoundError(f"no readable state files in {run / 'state'} and no {arch}")
 
 
 def has_checkpoint(run: Path) -> bool:
-    """Whether a run has at least one readable state set of its own.
+    """Whether a run has a readable checkpoint of its own (a state set or
+    ``archive/state.h5``).
 
     Parameters
     ----------
@@ -114,8 +122,10 @@ def has_checkpoint(run: Path) -> bool:
     -------
     bool
     """
-    state = run / "state"
-    return state.is_dir() and any(readable(p) is not None for p in set_files(state, "state"))
+    state, arch = run / "state", run / "archive" / "state.h5"
+    if state.is_dir() and any(readable(p) is not None for p in set_files(state, "state")):
+        return True
+    return arch.exists() and readable(arch) is not None
 
 
 def keep_and_prune(run: Path, keep: int, prune: bool) -> list[Path]:
