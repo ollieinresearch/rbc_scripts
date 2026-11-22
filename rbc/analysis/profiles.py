@@ -139,15 +139,17 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
     return out
 
 
-def plot(prof: dict, path: Path) -> None:
-    """Diagnostic figure ``outputs/profiles.pdf``: one panel per profile.
+def figure(prof: dict):
+    """Profile figure: one panel per profile (a page of ``integrity.pdf``).
 
     Parameters
     ----------
     prof : dict
         Output of :func:`compute`.
-    path : pathlib.Path
-        File to write.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
     """
     import matplotlib.pyplot as plt
     from rbc import style
@@ -179,6 +181,22 @@ def plot(prof: dict, path: Path) -> None:
     fig.suptitle(f"$t\\in[{dg['t0']:.1f},{dg['t1']:.1f}]$, "
                  f"$\\delta_T={dg['delta_T']:.4f}$ ({dg['n_delta_T']} nodes), "
                  f"$\\delta_u={dg['delta_u']:.4f}$ ({dg['n_delta_u']} nodes), $Re={dg['Re_rms']:.4g}$")
+    return fig
+
+
+def plot(prof: dict, path: Path) -> None:
+    """Write :func:`figure` to ``path`` (``outputs/profiles.pdf`` from the command line).
+
+    Parameters
+    ----------
+    prof : dict
+        Output of :func:`compute`.
+    path : pathlib.Path
+        File to write.
+    """
+    import matplotlib.pyplot as plt
+
+    fig = figure(prof)
     fig.savefig(path)
     plt.close(fig)
 

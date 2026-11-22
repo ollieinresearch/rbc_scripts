@@ -321,15 +321,19 @@ def flatten(spec: dict, scales: dict, spacing: dict, prof: dict, nu: dict, targe
     return s
 
 
-def write_txt(s: dict, path: Path) -> None:
-    """Write ``outputs/resolution.txt``.
+def text(s: dict) -> list[str]:
+    """The resolution tests as text (``resolution.txt``, and the resolution section of
+    ``integrity.txt``).
 
     Parameters
     ----------
     s : dict
         Summary from :func:`compute`.
-    path : pathlib.Path
-        File to write.
+
+    Returns
+    -------
+    list of str
+        Lines.
     """
     c = s["config"]
     L = [f"Ra = {s['Ra']:.4e}, Pr = {s['Pr']:.4e}; N_x = {s['Nx']}, N_y = {s['Ny']}, N_z = {s['Nz']}; "
@@ -371,15 +375,119 @@ def write_txt(s: dict, path: Path) -> None:
               f"   <wT> vs <|grad T|^2>: {s['qoi_spread_pct']:.3f}% of Nu-1"]
         if "vort_diff_pct" in s:
             L.append(f"   vorticity vs <wT>: {s['vort_diff_pct']:+.3f}% of Nu-1")
-    path.write_text("\n".join(L) + "\n")
+    return L
 
 
-def plot(s: dict, spec: dict, window: tuple, path: Path, band: bool = True) -> None:
-    """Two-page ``outputs/resolution.pdf``.
+def write_txt(s: dict, path: Path) -> None:
+    """Write :func:`text` to ``outputs/resolution.txt``.
+
+    Parameters
+    ----------
+    s : dict
+        Summary from :func:`compute`.
+    path : pathlib.Path
+        File to write.
+    """
+    path.write_text("\n".join(text(s)) + "\n")
+
+
+def figures(s: dict, spec: dict, window: tuple, band: bool = True) -> list:
+    """The two resolution pages (``resolution.pdf``, and pages of ``integrity.pdf``).
 
     Page 1: the time-averaged x, y and z spectra of each field, with n² E (scaled to the
     same peak) and, in z, the mean-profile spectrum. Page 2: decades with ±2 SE against
     the target, the decades of single writes over time, and π η / Δ per direction.
+
+    Parameters
+    ----------
+    s : dict
+        Summary from :func:`compute`.
+    spec : dict
+        Output of :func:`spectral_tests`.
+    window : tuple
+        ``(time, attrs)`` from :func:`compute`.
+    band : bool, optional
+        Shade the 5-95% range of single writes.
+
+    Returns
+    -------
+    list of matplotlib.figure.Figure
+    """
+    import matplotlib.pyplot as plt
+    from rbc import style
+
+    style.use("diag")
+    time = window[0]
+    figs = []
+    fig, axes = plt.subplots(2, 3, figsize=(16, 9.5), layout="constrained")
+    for i, fld in enumerate(cs.FIELDS):
+        for j, d in enumerate(DIRS):
+            ax = axes[i, j]
+            r = spec[fld][d]
+            n, E = r["n"], r["E"]
+            m = (n >= 1) & (E > 0)
+            if band:
+                ax.fill_between(n[m], r["E_lo"][m], r["E_hi"][m], alpha=0.2, lw=0, label="5-95% of writes")
+            ax.loglog(n[m], E[m], ".-", ms=3, lw=1.2, label="$E$")
+            E2 = n ** 2 * E
+            ax.loglog(n[m], E2[m] * E[m].max() / E2[m].max(), "--", lw=1, label=r"$n^2E$ (scaled)")
+            arrays = [E[m]]
+            if d == "z":
+                q = spec[fld]["meanz"]
+                mm = (q["n"] >= 1) & (q["E"] > 0)
+                ax.loglog(q["n"][mm], q["E"][mm], ":", lw=1, label="horizontal mean")
+                arrays.append(q["E"][mm])
+            ax.text(0.97, 0.97, f"D = {r['D']:.2f} ± {r['D_se']:.2f}\nDk2 = {r['Dk2']:.2f}\n"
+                    f"pile-up {r['pileup']:.2f}\n{r['status']}", transform=ax.transAxes, ha="right",
+                    va="top", fontsize=9, bbox=dict(boxstyle="round", fc="white", alpha=0.8))
+            cs.setup_yaxis(ax, *cs.auto_ylim(*arrays))
+            ax.set_title(f"{FIELD_NAMES[fld]}, {d}" + (" (Chebyshev degree)" if d == "z" else ""))
+            ax.set_xlabel("$n_z$" if d == "z" else f"$k_{d}$")
+            ax.legend(fontsize=8, loc="lower left")
+    fig.suptitle(f"Time-averaged marginal spectra, t in [{s['t0']:.1f}, {s['t1']:.1f}]")
+    figs.append(fig)
+
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8), layout="constrained")
+    ax = axes[0]
+    labels, k = [], 0
+    for fld in cs.FIELDS:
+        for d in DIRS + ("meanz",):
+            r = spec[fld][d]
+            ax.errorbar(k, r["D"], yerr=2 * r["D_se"], fmt="o", capsize=3,
+                        color="C0" if fld == "vel" else "C2", mfc="none" if d == "meanz" else None)
+            ax.plot(k, r["Dk2"], "x", color="0.4")
+            labels.append(f"{fld}\n{d}")
+            k += 1
+    ax.axhline(s["target"], color="C3", ls="--", lw=1)
+    ax.set_xticks(range(k), labels, fontsize=7)
+    ax.set_ylabel("decades (±2 SE); x: Dk2")
+    ax.set_title(f"screen: {s['screen']}")
+    ax = axes[1]
+    for fld, c in zip(cs.FIELDS, ("C0", "C2")):
+        for d, ls in zip(DIRS, ("-", "--", ":")):
+            ax.plot(time, spec[fld][d]["D_t"], ls=ls, color=c, lw=0.7, label=f"{fld} {d}")
+    ax.axhline(s["target"], color="C3", ls="--", lw=1)
+    ax.set_xlabel("$t$")
+    ax.set_ylabel("decades of single writes")
+    ax.legend(fontsize=7, ncol=2)
+    ax = axes[2]
+    if "eta" in s:
+        x = np.arange(len(DIRS))
+        ax.bar(x - 0.18, [s[f"kmax_eta_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta/\Delta$")
+        ax.bar(x + 0.18, [s[f"kmax_etaT_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta_T/\Delta$")
+        ax.axhline(1, color="C3", ls="--", lw=1, label="Grötzbach")
+        ax.axhline(1.5, color="C3", ls=":", lw=1, label="strict")
+        ax.set_xticks(x, ["x", "y", "z (mid)"])
+        ax.set_ylabel(r"$k_{\max}\eta$")
+        ax.legend(fontsize=8)
+    fig.suptitle(f"N = ({s['Nx']}, {s['Ny']}, {s['Nz']}), {s['config']['stepper']}, "
+                 f"CFL safety {s['config']['safety']}")
+    figs.append(fig)
+    return figs
+
+
+def plot(s: dict, spec: dict, window: tuple, path: Path, band: bool = True) -> None:
+    """Write :func:`figures` to the two-page ``outputs/resolution.pdf``.
 
     Parameters
     ----------
@@ -396,77 +504,11 @@ def plot(s: dict, spec: dict, window: tuple, path: Path, band: bool = True) -> N
     """
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
-    from rbc import style
 
-    style.use("diag")
-    time = window[0]
     with PdfPages(path) as pdf:
-        fig, axes = plt.subplots(2, 3, figsize=(16, 9.5), layout="constrained")
-        for i, fld in enumerate(cs.FIELDS):
-            for j, d in enumerate(DIRS):
-                ax = axes[i, j]
-                r = spec[fld][d]
-                n, E = r["n"], r["E"]
-                m = (n >= 1) & (E > 0)
-                if band:
-                    ax.fill_between(n[m], r["E_lo"][m], r["E_hi"][m], alpha=0.2, lw=0, label="5-95% of writes")
-                ax.loglog(n[m], E[m], ".-", ms=3, lw=1.2, label="$E$")
-                E2 = n ** 2 * E
-                ax.loglog(n[m], E2[m] * E[m].max() / E2[m].max(), "--", lw=1, label=r"$n^2E$ (scaled)")
-                arrays = [E[m]]
-                if d == "z":
-                    q = spec[fld]["meanz"]
-                    mm = (q["n"] >= 1) & (q["E"] > 0)
-                    ax.loglog(q["n"][mm], q["E"][mm], ":", lw=1, label="horizontal mean")
-                    arrays.append(q["E"][mm])
-                ax.text(0.97, 0.97, f"D = {r['D']:.2f} ± {r['D_se']:.2f}\nDk2 = {r['Dk2']:.2f}\n"
-                        f"pile-up {r['pileup']:.2f}\n{r['status']}", transform=ax.transAxes, ha="right",
-                        va="top", fontsize=9, bbox=dict(boxstyle="round", fc="white", alpha=0.8))
-                cs.setup_yaxis(ax, *cs.auto_ylim(*arrays))
-                ax.set_title(f"{FIELD_NAMES[fld]}, {d}" + (" (Chebyshev degree)" if d == "z" else ""))
-                ax.set_xlabel("$n_z$" if d == "z" else f"$k_{d}$")
-                ax.legend(fontsize=8, loc="lower left")
-        fig.suptitle(f"Time-averaged marginal spectra, t in [{s['t0']:.1f}, {s['t1']:.1f}]")
-        pdf.savefig(fig)
-        plt.close(fig)
-
-        fig, axes = plt.subplots(1, 3, figsize=(16, 4.8), layout="constrained")
-        ax = axes[0]
-        labels, k = [], 0
-        for fld in cs.FIELDS:
-            for d in DIRS + ("meanz",):
-                r = spec[fld][d]
-                ax.errorbar(k, r["D"], yerr=2 * r["D_se"], fmt="o", capsize=3,
-                            color="C0" if fld == "vel" else "C2", mfc="none" if d == "meanz" else None)
-                ax.plot(k, r["Dk2"], "x", color="0.4")
-                labels.append(f"{fld}\n{d}")
-                k += 1
-        ax.axhline(s["target"], color="C3", ls="--", lw=1)
-        ax.set_xticks(range(k), labels, fontsize=7)
-        ax.set_ylabel("decades (±2 SE); x: Dk2")
-        ax.set_title(f"screen: {s['screen']}")
-        ax = axes[1]
-        for fld, c in zip(cs.FIELDS, ("C0", "C2")):
-            for d, ls in zip(DIRS, ("-", "--", ":")):
-                ax.plot(time, spec[fld][d]["D_t"], ls=ls, color=c, lw=0.7, label=f"{fld} {d}")
-        ax.axhline(s["target"], color="C3", ls="--", lw=1)
-        ax.set_xlabel("$t$")
-        ax.set_ylabel("decades of single writes")
-        ax.legend(fontsize=7, ncol=2)
-        ax = axes[2]
-        if "eta" in s:
-            x = np.arange(len(DIRS))
-            ax.bar(x - 0.18, [s[f"kmax_eta_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta/\Delta$")
-            ax.bar(x + 0.18, [s[f"kmax_etaT_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta_T/\Delta$")
-            ax.axhline(1, color="C3", ls="--", lw=1, label="Grötzbach")
-            ax.axhline(1.5, color="C3", ls=":", lw=1, label="strict")
-            ax.set_xticks(x, ["x", "y", "z (mid)"])
-            ax.set_ylabel(r"$k_{\max}\eta$")
-            ax.legend(fontsize=8)
-        fig.suptitle(f"N = ({s['Nx']}, {s['Ny']}, {s['Nz']}), {s['config']['stepper']}, "
-                     f"CFL safety {s['config']['safety']}")
-        pdf.savefig(fig)
-        plt.close(fig)
+        for fig in figures(s, spec, window, band):
+            pdf.savefig(fig)
+            plt.close(fig)
 
 
 def run(run_dir, t0=None, t1=0.0, target=TARGET, source="auto", plots=True, band=True) -> dict:

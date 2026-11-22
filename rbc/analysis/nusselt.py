@@ -1,8 +1,9 @@
 """Nusselt and Reynolds numbers of one run, with statistical-convergence diagnostics.
 
-Writes ``outputs/nusselt.json``, ``outputs/info.txt`` and ``outputs/info.pdf``. Usage::
+Writes ``outputs/nusselt.json``; the readable reports built from it (``observables`` and
+``integrity``) are written by :mod:`rbc.analysis.report`. Usage::
 
-    python -m rbc.analysis.nusselt RUN_DIR [--t0 T | --t0 auto] [--t1 T] [--no-plot]
+    python -m rbc.analysis.nusselt RUN_DIR [--t0 T | --t0 auto] [--t1 T]
 
 In free-fall units, with ⟨·⟩ the volume average and an overline the time average over
 the window [t0, t1], three exact identities give Nu in a statistically steady state::
@@ -40,6 +41,10 @@ Convergence diagnostics (see the "Statistical convergence" page of the documenta
     chi-square test that the three section means differ only by sampling noise.
 ``drift_z``
     linear trend of the block means over the window divided by its standard error.
+``block_r1``
+    correlation between neighbouring block means. Near 0 (within about ±2/sqrt(n_blocks))
+    when the blocks are long enough to be independent; clearly positive means the standard
+    error is underestimated. Reported only.
 ``t0_mser``
     MSER-5 estimate of where the initial transient ends (White 1997), the later of the
     two checked identities.
@@ -269,14 +274,50 @@ def batch_means(t: np.ndarray, y: np.ndarray, n: int) -> tuple[float, np.ndarray
     return float(means.std(ddof=1) / np.sqrt(n)), means, centres
 
 
-def mser(t: np.ndarray, x: np.ndarray, batch: int = 5, max_frac: float = 0.5) -> float:
-    """Truncation point for the initial transient by MSER-5 (White 1997).
+def mser_curve(t: np.ndarray, x: np.ndarray, batch: int = 5, max_frac: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    """MSER-5 statistic as a function of the candidate start time (White 1997).
 
     The series is averaged in batches of ``batch`` samples (after resampling to at
     most ~5000 batches); for each candidate start d the statistic
-    Σ_{i≥d} (x_i - x̄_d)² / (n - d)² is computed, and its minimizer over the first
-    ``max_frac`` of the record is returned. It balances the bias of keeping transient
-    data against the variance of discarding steady data.
+    Σ_{i≥d} (x_i - x̄_d)² / (n - d)² is computed over the first ``max_frac`` of the
+    record. It balances the bias of keeping transient data against the variance of
+    discarding steady data; its minimizer is the MSER-5 truncation point.
+
+    Parameters
+    ----------
+    t, x : numpy.ndarray
+        Sample times and values over the whole run.
+    batch : int, optional
+        Samples per batch.
+    max_frac : float, optional
+        Largest fraction of the record that may be discarded.
+
+    Returns
+    -------
+    starts : numpy.ndarray
+        Candidate start times.
+    stat : numpy.ndarray
+        The statistic at each (empty arrays if the record has fewer than 10 batches).
+    """
+    xu, dt = _uniform(t, x)
+    stride = max(1, xu.size // (5000 * batch))
+    xu, dt = xu[::stride], dt * stride
+    nb = xu.size // batch
+    if nb < 10:
+        return np.array([]), np.array([])
+    xb = xu[: nb * batch].reshape(nb, batch).mean(axis=1)
+    rev = xb[::-1]
+    k = np.arange(1, nb + 1)
+    s1 = np.cumsum(rev)[::-1]
+    s2 = np.cumsum(rev ** 2)[::-1]
+    n_rem = k[::-1]
+    stat = (s2 - s1 ** 2 / n_rem) / n_rem ** 2
+    dmax = max(1, int(max_frac * nb))
+    return t[0] + np.arange(dmax) * batch * dt, stat[:dmax]
+
+
+def mser(t: np.ndarray, x: np.ndarray, batch: int = 5, max_frac: float = 0.5) -> float:
+    """Truncation point for the initial transient by MSER-5 (White 1997).
 
     Parameters
     ----------
@@ -290,24 +331,44 @@ def mser(t: np.ndarray, x: np.ndarray, batch: int = 5, max_frac: float = 0.5) ->
     Returns
     -------
     float
-        Suggested start time of the averaging window.
+        Suggested start time of the averaging window: the minimizer of
+        :func:`mser_curve` (the record's start if it is too short).
     """
-    xu, dt = _uniform(t, x)
-    stride = max(1, xu.size // (5000 * batch))
-    xu, dt = xu[::stride], dt * stride
-    nb = xu.size // batch
-    if nb < 10:
-        return float(t[0])
-    xb = xu[: nb * batch].reshape(nb, batch).mean(axis=1)
-    rev = xb[::-1]
-    k = np.arange(1, nb + 1)
-    s1 = np.cumsum(rev)[::-1]
-    s2 = np.cumsum(rev ** 2)[::-1]
-    n_rem = k[::-1]
-    stat = (s2 - s1 ** 2 / n_rem) / n_rem ** 2
-    dmax = max(1, int(max_frac * nb))
-    d = int(np.argmin(stat[:dmax]))
-    return float(t[0] + d * batch * dt)
+    starts, stat = mser_curve(t, x, batch, max_frac)
+    return float(starts[np.argmin(stat)]) if stat.size else float(t[0])
+
+
+def blocking(t: np.ndarray, y: np.ndarray, num: int = 24) -> tuple[np.ndarray, ...]:
+    """Batch-means standard error as a function of block length (a blocking plot).
+
+    For blocks much shorter than the correlation time the block means are correlated
+    and the estimate is too small; it rises with the block length and levels off once
+    the blocks are effectively independent (Flyvbjerg & Petersen 1989). The plateau is
+    the standard error. A curve still rising at the longest blocks means a timescale
+    comparable to the window: run longer.
+
+    Parameters
+    ----------
+    t, y : numpy.ndarray
+        Sample times and values in the averaging window.
+    num : int, optional
+        Number of block counts tried, geometrically spaced from 4 blocks to a quarter of
+        the samples (at most 4000).
+
+    Returns
+    -------
+    length : numpy.ndarray
+        Block lengths (time units).
+    se : numpy.ndarray
+        Standard error of the mean for each.
+    se_err : numpy.ndarray
+        Its own uncertainty, se / sqrt(2 (n - 1)) for n blocks.
+    """
+    T = t[-1] - t[0]
+    n_max = max(4, min(t.size // 4, 4000))
+    ns = np.unique(np.geomspace(4, n_max, num).astype(int))[::-1]
+    se = np.array([batch_means(t, y, int(n))[0] for n in ns])
+    return T / ns, se, se / np.sqrt(2 * (ns - 1))
 
 
 def wall_gradient_weights(z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -379,6 +440,7 @@ def _stats(t: np.ndarray, y: np.ndarray, value: float, scale: float) -> dict:
     # each third has variance N_SECTIONS se^2 if the thirds are independent
     chi = float(np.sum((sec - sec.mean()) ** 2) / (N_SECTIONS * se_b ** 2)) if se_b > 0 else np.inf
     sb = se_b * np.sqrt(nb)                          # standard deviation of one block mean
+    r1 = float(np.corrcoef(blk[:-1], blk[1:])[0, 1]) if nb >= 3 and np.ptp(blk) > 0 else float("nan")
     if sb > 0:
         A = np.vstack([tc - tc.mean(), np.ones_like(tc)]).T / sb
         coef, *_ = np.linalg.lstsq(A, blk / sb, rcond=None)
@@ -387,7 +449,7 @@ def _stats(t: np.ndarray, y: np.ndarray, value: float, scale: float) -> dict:
         slope, slope_se = 0.0, 0.0
     return dict(value=value, sections=sec.tolist(),
                 spread_pct=float(100 * np.ptp(sec) / scale),
-                se=se_b, n_blocks=nb, block_len=float(T / nb),
+                se=se_b, n_blocks=nb, block_len=float(T / nb), block_r1=r1,
                 se_rel_uncertainty=float(1 / np.sqrt(2 * (nb - 1))),
                 se_tau=float(se_t), tau_int=float(tau),
                 n_eff=float(T / (2 * tau)) if tau > 0 else float("nan"),
@@ -422,13 +484,16 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
     res : dict
         Results written to ``outputs/nusselt.json``. Per identity (keys ``avg_wT``,
         ``avg_grad_T_sq`` and, if written, ``avg_vorticity_sq``): ``Nu``, ``sections``,
-        ``spread_pct``, ``se``, ``se_tau``, ``tau_int``, ``n_eff``, ``rel_se``,
-        ``p_sections``, ``drift_pct``, ``drift_z``. Top level: ``Nu`` and ``Nu_se`` (the
+        ``spread_pct``, ``se``, ``n_blocks``, ``block_len``, ``block_r1``, ``se_tau``,
+        ``tau_int``, ``n_eff``, ``rel_se``, ``p_sections``, ``drift_pct``, ``drift_z``. Top level: ``Nu`` and ``Nu_se`` (the
         ⟨wT⟩ values), ``Re``, ``plates``, ``qoi_spread_pct`` (⟨wT⟩ against ``⟨|∇T|²⟩``),
         ``vort_diff_pct``, ``t0_mser``, ``converged``, ``converged_stat``,
         ``convergence_qoi``.
     series : dict
-        Time series for :func:`plot`.
+        Time series for the report figures (:mod:`rbc.analysis.report`): the window
+        ``t``, the whole run ``t_all`` and ``nu_all``, per identity ``(instantaneous,
+        running mean)``, ``avg_K`` and ``K_all``, ``tau``, ``t0_scan``, ``mser`` and
+        ``blocking``.
     """
     tasks = list(QOI) + ["avg_K", "Ra", "Pr"]
     t_all, d_all = io.load_series(run / "analysis", tasks,
@@ -497,6 +562,8 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
         W, taus, _, _, dtu = tau_curve(t, series[k][0])
         series["tau"][k] = (W, taus * dtu)               # both in time units
     series["t0_scan"] = t0_scan(t_all, nu_all["avg_wT"], t1)
+    series["mser"] = {k: mser_curve(t_all, nu_all[k]) for k in CONVERGENCE_QOI}
+    series["blocking"] = {k: blocking(t, series[k][0]) for k in CONVERGENCE_QOI}
     return res, series
 
 
@@ -533,158 +600,6 @@ def t0_scan(t: np.ndarray, y: np.ndarray, t1: float = np.inf, n: int = 40) -> tu
     return starts, np.array(means), np.array(ses)
 
 
-def write_info(res: dict, path: Path) -> None:
-    """Write the human-readable summary ``outputs/info.txt``.
-
-    Parameters
-    ----------
-    res : dict
-        Output of :func:`compute`.
-    path : pathlib.Path
-        File to write.
-    """
-    c = res.get("criteria", CRITERIA)
-    L = [f"Ra = {res['Ra']:.4e}, Pr = {res['Pr']:.4e}",
-         f"Simulation time: {res['t_start']:.4f} to {res['t_end']:.4f}",
-         f"Averaging window: {res['t0']:.4f} to {res['t1']:.4f} ({res['T_avg']:.2f} time units, "
-         f"{res['n_samples']} samples)",
-         f"MSER-5 estimate of the end of the transient: t = {res['t0_mser']:.2f}",
-         "-" * 80]
-    for k in QOI:
-        if k not in res:
-            continue
-        r = res[k]
-        L += [f"QoI {k}:" + ("" if k in CONVERGENCE_QOI else " (reported only, not a convergence check)")]
-        L += [f"  section {i + 1}/{N_SECTIONS}: Nu = {v:.4f}" for i, v in enumerate(r["sections"])]
-        L += [f"  max % difference of Nu-1 over sections: {r['spread_pct']:.4f}%",
-              f"  Nu (full window): {r['Nu']:.6f}",
-              f"  standard error: {r['se']:.2g} = {100 * r['rel_se']:.3f}% of Nu-1 (batch means: "
-              f"{r['n_blocks']} blocks of {r['block_len']:.3g}, itself uncertain by "
-              f"{100 * r['se_rel_uncertainty']:.0f}%)",
-              f"  tau_int = {r['tau_int']:.3g}, effective samples = {r['n_eff']:.0f}; "
-              f"autocorrelation standard error {r['se_tau']:.2g} (for comparison, not used)",
-              f"  sections consistent: p = {r['p_sections']:.3f}; "
-              f"trend over window {r['drift_pct']:+.3f}% of Nu-1 ({r['drift_z']:+.1f} sigma)", "-" * 80]
-    if "plates" in res:
-        pl = res["plates"]
-        L += [f"Plate fluxes (reported only): Nu_bot = {pl['Nu_bot']:.6f}, Nu_top = {pl['Nu_top']:.6f}, "
-              f"imbalance {pl['imbalance_pct']:+.3f}% of Nu-1 ({pl['imbalance_z']:+.1f} sigma)"]
-    L += [f"Percent difference in Nusselt-1, <wT> vs <|grad T|^2>: {res['qoi_spread_pct']:.4f}%"]
-    if "vort_diff_pct" in res:
-        L += [f"Vorticity identity vs <wT> (resolution diagnostic): {res['vort_diff_pct']:+.4f}% of Nu-1"]
-    L += [f"Final Nusselt number: {res['Nu']:.6f}"]
-    if "Re" in res:
-        L += [f"Final Reynolds number: {res['Re']['Re']:.6f}"]
-    L += ["-" * 80,
-          "Convergence checks use <wT> and <|grad T|^2> only.",
-          f"Converged (sections within 1%): {res['converged']}",
-          f"Converged (statistical rule: batch-means SE <= {100 * c['rel_se']:g}% of Nu-1, "
-          f"n_eff >= {c['n_eff']}, p_sections >= {c['p_sections']}, |drift| < {c['drift_z']} sigma): "
-          f"{res['converged_stat']}"]
-    path.write_text("\n".join(L) + "\n")
-
-
-def plot(res: dict, s: dict, path: Path, max_pts: int = 20000) -> None:
-    """Diagnostic figure ``outputs/info.pdf``.
-
-    One row per identity (instantaneous Nu with section means | running mean), then
-    the kinetic energy and Re, the window-start scan, the error estimate (running
-    integrated autocorrelation time | the block means behind the standard error) and the
-    plate fluxes.
-
-    Parameters
-    ----------
-    res, s : dict
-        Outputs of :func:`compute`.
-    path : pathlib.Path
-        File to write.
-    max_pts : int, optional
-        Series are thinned to about this many points.
-    """
-    import matplotlib.pyplot as plt
-    from rbc import style
-
-    style.use("diag")
-    rows = [k for k in list(QOI) + ["avg_K"] if k in s] + ["scan", "tau"] + (["plates"] if "plates" in s else [])
-    fig, axes = plt.subplots(len(rows), 2, figsize=(14, 2.6 * len(rows)))
-    t = s["t"]
-    k = max(1, t.size // max_pts)
-    for ax, key in zip(axes, rows):
-        if key == "tau":
-            for c, q in enumerate(CONVERGENCE_QOI):
-                r = res[q]
-                W, taus = s["tau"][q]
-                keep = W <= max(40 * r["tau_int"], 2 * r["block_len"])
-                ax[0].plot(W[keep], taus[keep], color=f"C{c}", lw=0.9, label=QOI[q][1])
-                ax[0].axhline(r["tau_int"], color=f"C{c}", ls=":", lw=0.8)
-                ax[0].axvline(r["block_len"], color=f"C{c}", ls="--", lw=0.8)
-                _, blk, tc = batch_means(t, s[q][0], r["n_blocks"])
-                ax[1].plot(tc, (blk - 1) / (r["Nu"] - 1), "o-", ms=3, lw=0.7, color=f"C{c}",
-                           label=f"{QOI[q][1]}: se {100 * r['rel_se']:.2f}%")
-                ax[1].axhspan(1 - r["rel_se"], 1 + r["rel_se"], color=f"C{c}", alpha=0.12, lw=0)
-            ax[0].set_xlabel(r"window $W$")
-            ax[0].set_ylabel(r"$\tau(W)$")
-            ax[0].set_title(r"running $\tau_{\rm int}$ (dotted: Sokal estimate; dashed: block length)", fontsize=9)
-            ax[0].legend(fontsize=8)
-            ax[1].axhline(1, color="0.5", lw=0.8)
-            ax[1].set_ylabel(r"block mean of $(Nu-1)$ / mean")
-            ax[1].set_title("batch means (band: standard error of the whole mean)", fontsize=9)
-            ax[1].legend(fontsize=8)
-            continue
-        if key == "scan":
-            t0s, m, se = s["t0_scan"]
-            ax[0].plot(s["t_all"][::k], s["nu_all"]["avg_wT"][::k], lw=0.5)
-            ax[0].axvline(res["t0"], color="0.4", ls="--", lw=0.8, label="window start")
-            ax[0].axvline(res["t0_mser"], color="C3", ls=":", lw=1, label="MSER-5")
-            ax[0].set_ylabel(r"$Nu$ via $\langle wT\rangle$, whole run")
-            ax[0].legend(fontsize=8)
-            ax[1].fill_between(t0s, m - 2 * se, m + 2 * se, alpha=0.25, lw=0)
-            ax[1].plot(t0s, m, ".-")
-            ax[1].axvline(res["t0_mser"], color="C3", ls=":", lw=1)
-            ax[1].set_ylabel(r"mean over $[t_0, t_1]$")
-            ax[1].set_xlabel(r"window start $t_0$")
-            continue
-        if key == "plates":
-            tp, nb, nt = s["plates"]
-            kk = max(1, tp.size // max_pts)
-            ax[0].plot(tp[::kk], nb[::kk], lw=0.5, label="bottom")
-            ax[0].plot(tp[::kk], nt[::kk], lw=0.5, label="top")
-            ax[0].set_ylabel("plate $Nu$")
-            ax[0].legend(fontsize=8)
-            d = nb - nt
-            ax[1].plot(tp[1:][::kk], cumulative_trapezoid(d, tp)[::kk] / (tp[1:][::kk] - tp[0]))
-            ax[1].axhline(0, color="0.5", lw=0.8)
-            pl = res["plates"]
-            ax[1].set_ylabel(r"running mean of $Nu_{bot}-Nu_{top}$")
-            ax[1].set_title(f"imbalance {pl['imbalance_pct']:+.3f}% ({pl['imbalance_z']:+.1f}$\\sigma$)")
-            continue
-        inst, cumu = s[key]
-        if key == "avg_K":
-            ax[0].plot(s["t_all"][::k], s["K_all"][::k], lw=0.6)
-            ax[0].axvline(t[0], color="0.5", ls="--", lw=0.8)
-            ax[0].set_ylabel(r"$\langle|u|^2\rangle$")
-            ax[1].plot(t[1::k], cumu[::k])
-            ax[1].axhline(res["Re"]["Re"], color="C1", lw=0.8)
-            ax[1].set_ylabel(r"running mean $Re$")
-            continue
-        r = res[key]
-        ax[0].plot(t[::k], inst[::k], lw=0.6)
-        for (a, b), v in zip(section_bounds(t, N_SECTIONS), r["sections"]):
-            ax[0].hlines(v, t[a], t[b], color="k", lw=1)
-        ax[0].set_ylabel(f"$Nu$ via {QOI[key][1]}")
-        if key not in CONVERGENCE_QOI:
-            ax[0].set_title("reported only (not a convergence check)", fontsize=9)
-        ax[1].plot(t[1::k], cumu[::k])
-        ax[1].axhline(r["Nu"], color="C1", lw=0.8)
-        ax[1].set_title(f"$Nu = {r['Nu']:.5g} \\pm {r['se']:.2g}$, sections {r['spread_pct']:.2f}%, "
-                        f"$p={r['p_sections']:.2f}$")
-    for a in axes[-1]:
-        if not a.get_xlabel():
-            a.set_xlabel(r"$t$")
-    fig.savefig(path)
-    plt.close(fig)
-
-
 def _t0_arg(v: str) -> float | str:
     """argparse type: a number or ``"auto"``."""
     return v if v == "auto" else float(v)
@@ -704,12 +619,11 @@ def get_parser() -> argparse.ArgumentParser:
                    help="start of the averaging window, or 'auto' for the MSER-5 estimate")
     p.add_argument("--t1", "--end_time", type=float, default=0.0, dest="t1",
                    help="end of the averaging window (0 = end of the data)")
-    p.add_argument("--no-plot", action="store_true", help="skip outputs/info.pdf")
     return p
 
 
 def main(argv=None) -> None:
-    """Run :func:`compute` on one run directory and write its outputs.
+    """Run :func:`compute` on one run directory and write ``outputs/nusselt.json``.
 
     Parameters
     ----------
@@ -722,9 +636,6 @@ def main(argv=None) -> None:
     out = run / "outputs"
     out.mkdir(exist_ok=True)
     (out / "nusselt.json").write_text(json.dumps(res, indent=1))
-    write_info(res, out / "info.txt")
-    if not a.no_plot:
-        plot(res, series, out / "info.pdf")
     print(f"{run}: Nu = {res['Nu']:.6f} ± {res['Nu_se']:.2g}, converged = {res['converged']}, "
           f"converged_stat = {res['converged_stat']}")
 
