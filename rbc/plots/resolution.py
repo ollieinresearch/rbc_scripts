@@ -181,7 +181,7 @@ def get_parser() -> argparse.ArgumentParser:
     p.add_argument("--point", help='"logRa logPr" for decades')
     p.add_argument("--targets", type=float, nargs="+", default=[4, 5, 6], help="decades D to compare")
     p.add_argument("--min-runs", type=int, default=3, help="fewest resolutions for a point to count as a study")
-    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: data/results.csv)")
+    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: results.csv at the top of the run tree, rbc.cases.RESULTS_CSV)")
     p.add_argument("--out", type=Path, default=Path("figures"), help="output folder")
     p.add_argument("--png", action="store_true", help="also write PNG previews")
     p.add_argument("--no-tex", action="store_true", help="never use LaTeX for text (default: use it where it is installed)")

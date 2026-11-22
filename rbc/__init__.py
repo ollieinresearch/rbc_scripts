@@ -8,7 +8,7 @@ workflow. Subpackages:
 ``rbc.spectra``
     spectral resolution diagnostics.
 ``rbc.plots``
-    paper figures, built from ``data/cases.csv`` and ``data/results.csv``.
+    paper figures, built from ``data/cases.csv`` and ``results.csv`` (top of the run tree).
 ``rbc.vis``
     field visualizations from snapshots.
 """

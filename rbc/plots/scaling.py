@@ -241,7 +241,7 @@ def get_parser() -> argparse.ArgumentParser:
     p.add_argument("--ref-ra", type=float, default=7.0, help="log10 Ra for --norm ref")
     p.add_argument("--min-points", type=int, default=3, help="fewest points for a slice to be drawn")
     p.add_argument("--include-running", action="store_true", help="also use points whose cases.csv status is not 'finished'")
-    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: data/results.csv)")
+    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: results.csv at the top of the run tree, rbc.cases.RESULTS_CSV)")
     p.add_argument("--out", type=Path, default=Path("figures"), help="output folder")
     p.add_argument("--width", type=float, default=1.0, help="figure width as a fraction of the text width")
     p.add_argument("--png", action="store_true", help="also write PNG previews")

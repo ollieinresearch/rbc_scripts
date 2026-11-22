@@ -37,7 +37,7 @@ def get_parser() -> argparse.ArgumentParser:
     p.add_argument("--cmap", default="viridis", help="Matplotlib colormap")
     p.add_argument("--subdiv", type=int, default=4, help="refinement levels of the triangulation")
     p.add_argument("--smooth", action="store_true", help="cubic instead of linear interpolation")
-    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: data/results.csv)")
+    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: results.csv at the top of the run tree, rbc.cases.RESULTS_CSV)")
     p.add_argument("--out", type=Path, default=Path("figures"), help="output folder")
     p.add_argument("--width", type=float, default=0.62, help="figure width as a fraction of the text width")
     p.add_argument("--png", action="store_true", help="also write PNG previews")

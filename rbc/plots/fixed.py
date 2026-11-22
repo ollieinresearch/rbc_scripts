@@ -335,7 +335,7 @@ def get_parser() -> argparse.ArgumentParser:
     p.add_argument("--fit", choices=("linear", "quadratic"), help="draw a log-log fit through each curve")
     p.add_argument("--slopes", action="store_true", help="put each curve's fitted slope in the legend")
     p.add_argument("--lit", type=Path, help="CSV of published data (source,Ra,Pr,Nu[,Re]) drawn in grey")
-    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: data/results.csv)")
+    p.add_argument("--results", type=Path, default=rc.RESULTS_CSV, help="results table (default: results.csv at the top of the run tree, rbc.cases.RESULTS_CSV)")
     p.add_argument("--out", type=Path, default=Path("figures"), help="output folder")
     p.add_argument("--png", action="store_true", help="also write PNG previews")
     p.add_argument("--no-tex", action="store_true", help="never use LaTeX for text (default: use it where it is installed)")

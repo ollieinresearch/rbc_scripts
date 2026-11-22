@@ -1,28 +1,26 @@
-"""Collect every run's results into ``data/results.csv`` (one row per run directory).
+"""Collect every run's results into ``results.csv`` at the top of the run tree (one row
+per run directory).
 
-    python -m rbc.collect [ROOT] [--recalculate] [--jobs N] [--no-plots]
+    python -m rbc.collect [ROOT] [--recalculate] [--t0 T] [--jobs N] [--no-plots]
 
-ROOT defaults to ``$DATA_ROOT``, else ``$SCRATCH/ollie_rb_data/3d``. It can be any copy
-of the run tree, for example the backup on project space:
+ROOT defaults to :data:`rbc.cases.RUN_ROOT` (``$RBC_RUNS``, else
+``$SCRATCH/ollie_rb_data/3d``), and the table goes to ``ROOT/results.csv`` unless ``--out``
+says otherwise. ROOT can be any copy of the run tree.
 
-    python -m rbc.collect /project/def-goluskin/ollie/ollie_rb_data/3d
+Runs are the folders ``ra*/pr*/<label>`` whose label follows the naming convention
+(:func:`rbc.archive.conforming`) and that have an ``analysis/`` folder. Everything else in
+the tree, and every run matching ``--exclude``, is listed at the end of the log with the
+reason, together with the runs whose analysis failed: nothing is left out silently.
 
-Runs are directories ``ra*/pr*/<label>`` with an ``analysis/`` folder; paths matching
-``--exclude`` (default: ``_old`` or ``test``) are skipped.
-
-For each run, ``outputs/{nusselt,profiles,spectra,resolution}.json`` are reused if they
-are newer than the data; ``--recalculate`` redoes them, with the averaging window starting at
-AVG_TIME from the run's ``params.conf`` (a number or ``auto``) unless ``--t0`` is given.
-Runs are processed in parallel, one process per run. Then every parameter folder with
-two or more runs is compared (:mod:`rbc.analysis.variants`, ``<Ra>/<Pr>/outputs/variants.*``)
-and the systematic bounds are added to the rows: ``B_res``, ``B_dt``, ``B_sys`` where
-measured, and ``Nu_sys`` / ``Nu_sys_source`` for every production row
-(:func:`rbc.analysis.variants.fill_bounds`).
-
-Each row is tagged with the cluster it was collected on. Rows from other clusters
-already in the output are kept, so copying another cluster's ``results.csv`` in with
-``--merge`` before collecting combines them. ``results.parquet`` (same table, column
-types preserved) is written too when pyarrow is available.
+Each run's ``outputs/`` is brought up to date by :func:`rbc.analysis.pipeline.process`
+(only the steps whose output is older than the data, unless ``--recalculate``; the
+averaging window starts at AVG_TIME from the run's ``params.conf`` unless ``--t0`` is
+given), one process per run. Then every parameter folder with two or more runs is
+compared (:mod:`rbc.analysis.variants`, ``<Ra>/<Pr>/outputs/variants.*``) and the
+systematic bounds are added to the rows: ``B_res``, ``B_dt``, ``B_sys`` where measured, and
+``Nu_sys`` / ``Nu_sys_source`` for every production row
+(:func:`rbc.analysis.variants.fill_bounds`). ``results.parquet`` (same table, column types
+preserved) is written too when pyarrow is available.
 """
 from __future__ import annotations
 
@@ -30,7 +28,6 @@ import argparse
 import json
 import os
 import re
-import socket
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -40,7 +37,6 @@ import pandas as pd
 
 from rbc import cases as rc
 
-CLUSTER = os.environ.get("CC_CLUSTER") or socket.gethostname().split(".")[0].rstrip("0123456789-")
 #: Identities whose diagnostics enter the convergence columns (as in rbc.analysis.nusselt).
 NU_KEYS = ("avg_wT", "avg_grad_T_sq")
 #: Scalars of resolution.json copied to the row (besides the per-direction decades).
@@ -51,21 +47,8 @@ RES_PREFIXES = tuple(f"{k}_{f}_{d}" for k in ("D", "Dse", "Dk2", "pileup") for f
 VAR_KEYS = ("B_res", "B_res_vs", "B_dt", "B_dt_vs", "B_sys")
 
 
-def default_root() -> Path:
-    """The run tree to collect when none is given: ``$DATA_ROOT`` or
-    ``$SCRATCH/ollie_rb_data/3d``.
-
-    Returns
-    -------
-    pathlib.Path
-    """
-    if os.environ.get("DATA_ROOT"):
-        return Path(os.environ["DATA_ROOT"])
-    return Path(os.environ.get("SCRATCH", ".")) / "ollie_rb_data" / "3d"
-
-
-def find_runs(root: Path, exclude: str) -> list[Path]:
-    """Every run directory below ``root``.
+def find_runs(root: Path, exclude: str) -> tuple[list[Path], list[tuple[str, str]]]:
+    """Every run directory below ``root``, and what was left out.
 
     Parameters
     ----------
@@ -76,49 +59,29 @@ def find_runs(root: Path, exclude: str) -> list[Path]:
 
     Returns
     -------
-    list of pathlib.Path
-        Sorted run directories (those with an ``analysis/`` folder and a parseable path).
+    runs : list of pathlib.Path
+        Sorted run directories: conforming labels with an ``analysis/`` folder.
+    skipped : list of tuple of str
+        ``(path relative to root, reason)`` for everything else in the tree.
     """
+    from rbc.archive import scan
+
     pat = re.compile(exclude) if exclude else None
+    found, skipped = scan(root)
     runs = []
-    for a in root.rglob("analysis"):
-        run = a.parent
-        if a.is_dir() and rc.parse_run_path(run) and not (pat and pat.search(run.relative_to(root).as_posix())):
+    for run in found:
+        rel = run.relative_to(root).as_posix()
+        if pat and pat.search(rel):
+            skipped.append((rel, f"matches --exclude {exclude!r}"))
+        elif not (run / "analysis").is_dir():
+            skipped.append((rel, "no analysis/ folder"))
+        else:
             runs.append(run)
-    return sorted(runs)
-
-
-def avg_time(run: Path) -> float | str:
-    """Averaging start (AVG_TIME) from a run's ``params.conf``.
-
-    Parameters
-    ----------
-    run : pathlib.Path
-        Run directory.
-
-    Returns
-    -------
-    float or str
-        The value, ``"auto"``, or 0.0 if unset.
-    """
-    conf = run / "params.conf"
-    if conf.exists():
-        m = re.search(r"^\s*export\s+AVG_TIME=([-+\w.]+)", conf.read_text(), re.M)
-        if m:
-            return "auto" if m.group(1) == "auto" else float(m.group(1))
-    return 0.0
-
-
-def _stale(out: Path, data_dir: Path) -> bool:
-    """True if ``out`` is missing or older than any ``.h5`` file in ``data_dir``."""
-    if not out.exists():
-        return True
-    newest = max((p.stat().st_mtime for p in data_dir.glob("*.h5")), default=0)
-    return newest > out.stat().st_mtime
+    return sorted(runs), sorted(skipped)
 
 
 def process_run(run: Path, recalc: bool, t0, plots: bool) -> tuple[dict | None, str]:
-    """Bring one run's ``outputs/*.json`` up to date and return its row.
+    """Bring one run's ``outputs/`` up to date and return its row.
 
     Parameters
     ----------
@@ -129,7 +92,7 @@ def process_run(run: Path, recalc: bool, t0, plots: bool) -> tuple[dict | None, 
     t0 : float, "auto" or None
         Averaging start; None means the run's AVG_TIME.
     plots : bool
-        Also write the per-run diagnostic PDFs.
+        Also write the figures.
 
     Returns
     -------
@@ -138,62 +101,37 @@ def process_run(run: Path, recalc: bool, t0, plots: bool) -> tuple[dict | None, 
     message : str
         One line for the log (or a traceback).
     """
-    from rbc.analysis import nusselt, profiles
+    from rbc.analysis.pipeline import safe_process
 
-    out = run / "outputs"
-    out.mkdir(exist_ok=True)
-    t0 = avg_time(run) if t0 is None else t0
-    log = []
+    ok, msg = safe_process(run, recalc, t0, plots)
+    if not ok:
+        return None, msg
     try:
-        if recalc or _stale(out / "nusselt.json", run / "analysis"):
-            res, series = nusselt.compute(run, t0)
-            (out / "nusselt.json").write_text(json.dumps(res, indent=1))
-            nusselt.write_info(res, out / "info.txt")
-            if plots:
-                nusselt.plot(res, series, out / "info.pdf")
-            log.append("nusselt")
-        t_win = json.loads((out / "nusselt.json").read_text())["t0"]
-        if (run / "horizontal_analysis").exists() and (recalc or _stale(out / "profiles.json", run / "horizontal_analysis")):
-            # A run without profiles in its window keeps its Nu row; only the boundary-layer columns go blank.
-            try:
-                prof = profiles.compute(run, t_win)
-            except (FileNotFoundError, KeyError, ValueError) as e:
-                (out / "profiles.json").unlink(missing_ok=True)
-                log.append(f"profiles skipped ({type(e).__name__}: {e})")
-            else:
-                np.savez(out / "profiles.npz", **{k: v for k, v in prof.items() if k != "diag"})
-                (out / "profiles.json").write_text(json.dumps(prof["diag"], indent=1))
-                if plots:
-                    profiles.plot(prof, out / "profiles.pdf")
-                log.append("profiles")
-        if (run / "spectra").exists() and (recalc or _stale(out / "spectra.json", run / "spectra")):
-            from rbc.spectra import cumulative
-            if plots:
-                cumulative.run(run, "auto", t_win, 0.0)
-            else:
-                _spectra_json_only(run, t_win)
-            log.append("spectra")
-        if (run / "spectra").exists() and (recalc or _stale(out / "resolution.json", run / "spectra")
-                                           or _newer(out / "nusselt.json", out / "resolution.json")):
-            from rbc.analysis import resolution
-            resolution.run(run, t_win, plots=plots)
-            log.append("resolution")
+        return row(run), msg
     except Exception:
-        return None, f"FAILED {run}\n{traceback.format_exc(limit=3)}"
-    return row(run), f"{run}: {' '.join(log) or 'up to date'}"
+        return None, f"FAILED {run} (row)\n{traceback.format_exc(limit=3)}"
 
 
-def _newer(a: Path, b: Path) -> bool:
-    """True if ``a`` exists and is newer than ``b`` (or ``b`` is missing)."""
-    return a.exists() and (not b.exists() or a.stat().st_mtime > b.stat().st_mtime)
+def origin(run: Path) -> str:
+    """The cluster a run belongs to: ``origin.txt``, else its last job's cluster.
 
+    Parameters
+    ----------
+    run : pathlib.Path
+        Run directory.
 
-def _spectra_json_only(run: Path, t0: float) -> None:
-    """Write ``outputs/spectra.json`` without the spectra figures."""
-    from rbc.spectra import core as cs, cumulative as cu
-    time, modes, data, attrs = cs.load_spectra(cs.spectra_files(run))
-    time, data = cu.select_window(time, data, t0, 0.0)
-    cu.write_json(run / "outputs" / "spectra.json", time, cu.summarize(time, modes, data, attrs), attrs)
+    Returns
+    -------
+    str
+        Cluster name, or ``""`` if unknown.
+    """
+    from rbc import jobs
+
+    p = run / "origin.txt"
+    if p.exists():
+        return p.read_text().strip()
+    rows = [r for r in jobs.read(run) if r.get("cluster")]
+    return rows[-1]["cluster"] if rows else ""
 
 
 def _read(p: Path) -> dict:
@@ -221,7 +159,7 @@ def row(run: Path) -> dict:
     nu, pr, sp = _read(o / "nusselt.json"), _read(o / "profiles.json"), _read(o / "spectra.json")
     rs = _read(o / "resolution.json")
     cfg = rc.run_config(run)
-    r = dict(cluster=CLUSTER, path=str(run), dim=p["dim"], log_ra=p["log_ra"], log_pr=p["log_pr"],
+    r = dict(origin=origin(run), path=str(run), dim=p["dim"], log_ra=p["log_ra"], log_pr=p["log_pr"],
              label=p["label"], nz=cfg["nz"] or p["nz"], nx=sp.get("Nx") or cfg["nx"],
              stepper=cfg["stepper"], cfl_safety=cfg["safety"], variant=cfg["variant"],
              config_mismatch="; ".join(cfg["mismatch"]))
@@ -264,7 +202,7 @@ def add_variants(df: pd.DataFrame, plots: bool) -> pd.DataFrame:
     Parameters
     ----------
     df : pandas.DataFrame
-        Rows of this cluster's runs.
+        Rows of every run.
     plots : bool
         Also write ``variants.pdf``.
 
@@ -420,15 +358,13 @@ def get_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m rbc.collect",
                                  description="Collect run results into results.csv.")
     ap.add_argument("root", type=Path, nargs="?", default=None,
-                    help="top of the run tree (default: $DATA_ROOT or $SCRATCH/ollie_rb_data/3d)")
+                    help="top of the run tree (default: $RBC_RUNS or $SCRATCH/ollie_rb_data/3d)")
     ap.add_argument("--recalculate", action="store_true", help="redo every run's analysis")
     ap.add_argument("--t0", type=_t0_arg, help="averaging start for every run (number or 'auto')")
     ap.add_argument("--jobs", type=int, default=min(32, os.cpu_count() or 1), help="parallel processes")
     ap.add_argument("--no-plots", action="store_true", help="skip the per-run diagnostic PDFs")
     ap.add_argument("--exclude", default=r"(_old|test)", help="regex of run paths to skip")
-    ap.add_argument("--merge", type=Path, nargs="+", default=[],
-                    help="results.csv files from other clusters to merge in (their rows are kept)")
-    ap.add_argument("--out", type=Path, default=rc.RESULTS_CSV, help="output CSV")
+    ap.add_argument("--out", type=Path, help="output CSV (default: ROOT/results.csv)")
     return ap
 
 
@@ -441,31 +377,37 @@ def main(argv=None) -> None:
         Command-line arguments (default: ``sys.argv[1:]``).
     """
     a = get_parser().parse_args(argv)
-    root = (a.root or default_root()).resolve()
-    runs = find_runs(root, a.exclude)
-    print(f"{len(runs)} runs under {root} (cluster {CLUSTER}), {a.jobs} workers")
+    root = (a.root or rc.RUN_ROOT).resolve()
+    out = a.out or root / "results.csv"
+    runs, skipped = find_runs(root, a.exclude)
+    print(f"{len(runs)} runs under {root}, {a.jobs} workers")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    rows = []
+    rows, failed = [], []
     with ProcessPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = [ex.submit(process_run, r, a.recalculate, a.t0, not a.no_plots) for r in runs]
+        futs = {ex.submit(process_run, r, a.recalculate, a.t0, not a.no_plots): r for r in runs}
         for f in as_completed(futs):
             r, msg = f.result()
             print(" ", msg)
-            if r is not None:
+            if r is None:
+                failed.append(futs[f].relative_to(root).as_posix())
+            else:
                 rows.append(r)
     new = add_variants(pd.DataFrame(rows), not a.no_plots)
-    old = [pd.read_csv(p) for p in ([a.out] if a.out.exists() else []) + list(a.merge)]
-    if old:
-        old = pd.concat(old, ignore_index=True)
-        old = old[old["cluster"] != CLUSTER].drop_duplicates(subset=["cluster", "path"], keep="last")
-        new = pd.concat([old, new], ignore_index=True)
     cases = rc.load_cases() if rc.CASES_CSV.exists() else None
     new = mark_production(new, cases)
     new = fill_bounds(new).sort_values(["dim", "log_ra", "log_pr", "nz"]).reset_index(drop=True)
-    for p in write_tables(new, a.out):
+    for p in write_tables(new, out):
         print(f"wrote {len(new)} rows to {p}")
     if cases is not None:
         report(new, cases)
+    if failed:
+        print(f"\nFAILED ({len(failed)}): analysis raised an error (traceback above); not in results.csv")
+        for p in sorted(failed):
+            print(f"  {p}")
+    if skipped:
+        print(f"\nSKIPPED ({len(skipped)}): not analysed")
+        for p, why in skipped:
+            print(f"  {p}: {why}")
 
 
 if __name__ == "__main__":

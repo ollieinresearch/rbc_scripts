@@ -1,14 +1,17 @@
 """Parameter registry and naming conventions shared by every script.
 
-``data/cases.csv`` (edited by hand, one row per (dim, Ra, Pr) point) says what *should*
-exist and its status. ``data/results.csv`` (written by :mod:`rbc.collect`, one row per
-run directory) holds the computed numbers. They join on ``(dim, log_ra, log_pr)``.
+``data/cases.csv`` (edited by hand and kept in git, one row per (dim, Ra, Pr) point) says
+what *should* exist and its status. ``results.csv`` (written by :mod:`rbc.collect` at the
+top of the run tree, one row per run directory) holds the computed numbers. They join on
+``(dim, log_ra, log_pr)``.
 
 Everything is keyed by log10 exponents on exact half-decades, never by floats like
 3.16e-3 or by folder strings like ``pr3e-3``.
 
-The data directory is ``data/`` in the repository, or ``$RBC_DATA`` if set (the
-documentation's example gallery uses this to point at synthetic data).
+Locations: the run tree is ``$RBC_RUNS``, else ``$SCRATCH/ollie_rb_data/3d``, and
+``results.csv`` sits at its top. ``cases.csv`` is in ``data/`` in the repository. Setting
+``$RBC_DATA`` points both tables at that directory instead (the documentation's example
+gallery uses this for synthetic data); every figure also takes ``--results``.
 """
 from __future__ import annotations
 
@@ -21,10 +24,12 @@ import pandas as pd
 
 #: Slices are labelled by their Pr at Ra = 10**RA_REF.
 RA_REF = 5.0
-#: Directory holding ``cases.csv`` and ``results.csv``.
+#: Directory holding ``cases.csv`` (and ``results.csv`` too when ``$RBC_DATA`` is set).
 DATA_DIR = Path(os.environ.get("RBC_DATA", Path(__file__).resolve().parents[1] / "data"))
 CASES_CSV = DATA_DIR / "cases.csv"
-RESULTS_CSV = DATA_DIR / "results.csv"
+#: Top of the run tree (``ra*/pr*/<label>``).
+RUN_ROOT = Path(os.environ.get("RBC_RUNS") or Path(os.environ.get("SCRATCH", ".")) / "ollie_rb_data" / "3d")
+RESULTS_CSV = (DATA_DIR if "RBC_DATA" in os.environ else RUN_ROOT) / "results.csv"
 
 #: Allowed values of the ``status`` column of ``cases.csv``.
 STATUSES = ("finished", "running", "planned")

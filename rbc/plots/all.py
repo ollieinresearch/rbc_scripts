@@ -1,4 +1,4 @@
-"""Regenerate every paper figure from ``data/cases.csv`` and ``data/results.csv``.
+"""Regenerate every paper figure from ``data/cases.csv`` and ``results.csv`` (:data:`rbc.cases.RESULTS_CSV`).
 
 Usage::
 
@@ -34,7 +34,7 @@ def get_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m rbc.plots.all", description=__doc__.split("\n")[0])
     p.add_argument("--out", default="figures", help="output folder")
     p.add_argument("--results", help="results table: results.csv, or a simple Ra,Pr,Nusselt CSV "
-                                     "(default: data/results.csv)")
+                                     "(default: results.csv at the top of the run tree)")
     p.add_argument("--png", action="store_true", help="also write PNG previews")
     p.add_argument("--no-tex", action="store_true", help="never use LaTeX for text (default: use it where it is installed)")
     add_errorbar_arg(p)
