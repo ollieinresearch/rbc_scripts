@@ -1,7 +1,8 @@
 """Run history and compute cost of one run, from its own files.
 
-Every job since this version appends a row to ``outputs/jobs.csv`` (written by the
-simulation script): ranks, wall time, core-hours and the simulation time covered.
+Every job since this version appends a row to ``jobs/jobs.csv`` (written by the
+simulation script, see :mod:`rbc.jobs`; ``outputs/jobs.csv`` in older runs): ranks, wall
+time, core-hours and the simulation time covered.
 For older jobs the cost is reconstructed from the Dedalus output itself:
 
 * each job starts a new ``analysis`` set (file handlers use ``mode="append"``), so
@@ -31,7 +32,7 @@ from rbc import io
 
 
 def job_table(run: Path) -> pd.DataFrame | None:
-    """The per-job log ``outputs/jobs.csv``.
+    """The per-job log ``jobs/jobs.csv`` (or ``outputs/jobs.csv`` in older runs).
 
     Parameters
     ----------
@@ -41,11 +42,20 @@ def job_table(run: Path) -> pd.DataFrame | None:
     Returns
     -------
     pandas.DataFrame or None
-        One row per job (columns as ``sim/rayleigh_benard.py`` ``JOB_FIELDS``), or
-        None if the run predates the log.
+        One row per job (columns :data:`rbc.jobs.FIELDS`, blank where an old row lacks
+        them), or None if the run predates the log.
     """
-    p = Path(run) / "outputs" / "jobs.csv"
-    return pd.read_csv(p) if p.exists() else None
+    from rbc import jobs
+
+    rows = jobs.read(run)
+    if not rows:
+        return None
+    df = pd.DataFrame(rows).replace("", np.nan)
+    for k in ("t_start", "t_end", "core_hours", "wall_s", "setup_s", "loop_s", "ranks", "nodes",
+              "iter_start", "iter_end", "cpus_per_rank"):
+        if k in df:
+            df[k] = pd.to_numeric(df[k], errors="coerce")
+    return df
 
 
 def segments(run: Path, folder: str = "analysis") -> pd.DataFrame:

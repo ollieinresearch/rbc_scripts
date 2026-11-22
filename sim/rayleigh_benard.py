@@ -22,8 +22,10 @@ Outputs, all under ``--basepath``:
     coefficient spectra computed in the run (``rbc.spectra.core.InSimSpectra``).
 ``snapshots/``
     full fields, only with ``--snapshots``.
-``outputs/jobs.csv``
-    one row per job: resources used and the stretch of simulation time covered.
+``jobs/jobs.csv``
+    one row per job: resources used, the stretch of simulation time covered, the
+    timestepper, Dedalus version and rbc_scripts commit, and the checkpoint the job
+    started from (:mod:`rbc.jobs`).
 
 With ``--bench ITERS`` the script instead times ``ITERS`` steps at fixed ``--dt`` from
 a random initial condition, with no restart, output or checkpoint, appends one row to
@@ -44,9 +46,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-JOB_FIELDS = ("finished", "job_id", "cluster", "nodes", "ranks", "cpus_per_rank", "mesh",
-              "nx", "ny", "nz", "t_start", "t_end", "iter_start", "iter_end",
-              "wall_s", "setup_s", "loop_s", "core_hours", "stop_reason")
 BENCH_FIELDS = ("finished", "job_id", "cluster", "nodes", "ranks", "cpus_per_rank", "mesh", "nx", "ny", "nz",
                 "build_s", "warmup", "iters", "s_per_iter", "dof_cycles_per_cpu_s",
                 "node_rss_max_gib", "node_rss_min_gib", "rank_rss_max_gib", "finite",
@@ -384,23 +383,62 @@ def run_bench(solver, comm, dt, build_s, info, path, seconds=600.0, discard=60.0
                     + f", finite={finite}")
 
 
-def log_job(path: Path, row: dict) -> None:
-    """Append one job's record to ``outputs/jobs.csv`` (call on one rank only).
+def provenance() -> dict:
+    """Dedalus version and rbc_scripts commit of this job (call on one rank only).
+
+    Returns
+    -------
+    dict
+        ``dedalus`` (version string) and ``rbc_commit`` (short hash, with ``+dirty``
+        if tracked files differ from it); empty strings where unknown.
+    """
+    import subprocess
+    from importlib import metadata
+
+    out = dict(dedalus="", rbc_commit="")
+    try:
+        out["dedalus"] = metadata.version("dedalus")
+    except metadata.PackageNotFoundError:
+        pass
+    repo = Path(__file__).resolve().parents[1]
+    try:
+        git = ["git", "-C", str(repo)]
+        sha = subprocess.run(git + ["rev-parse", "--short=10", "HEAD"], capture_output=True,
+                             text=True, timeout=20).stdout.strip()
+        dirty = subprocess.run(git + ["status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, timeout=20).stdout.strip()
+        out["rbc_commit"] = sha + ("+dirty" if sha and dirty else "")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return out
+
+
+def initial_condition(path: Path) -> str:
+    """Where a restart file came from, for ``jobs.csv``.
 
     Parameters
     ----------
     path : pathlib.Path
-        The CSV file; created with a header if absent.
-    row : dict
-        Values for :data:`JOB_FIELDS`; missing keys are left blank.
+        ``restart/restart.h5`` (a link to a state set, a regridded file or a link to
+        ``archive/state.h5``).
+
+    Returns
+    -------
+    str
+        The resolved path, followed by the set it was made from when the file is a
+        regridded or archived copy.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    with open(path, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=JOB_FIELDS, extrasaction="ignore")
-        if new:
-            w.writeheader()
-        w.writerow(row)
+    import h5py
+
+    real = path.resolve()
+    try:
+        with h5py.File(real, "r") as f:
+            for k in ("regridded_from", "archived_from"):
+                if k in f.attrs:
+                    return f"{real} ({k.split('_')[0]} from {f.attrs[k]})"
+    except OSError:
+        pass
+    return str(real)
 
 
 def main(argv=None) -> None:
@@ -420,6 +458,7 @@ def main(argv=None) -> None:
     import dedalus.public as de
     from dedalus.core import evaluator
 
+    import rbc.jobs
     import rbc.vast
     from rbc.memguard import MemoryGuard
     from rbc.shutdown import GracefulStop
@@ -523,9 +562,11 @@ def main(argv=None) -> None:
             rbc.vast.verify_load(solver, restart_path, args.index, logger)
             raise SystemExit(0)
         write, last_dt = rbc.vast.load_state(solver, restart_path, args.index, logger)
+        ic = dict(ic_file=initial_condition(restart_path) if comm.rank == 0 else "", ic_write=int(write))
         if use_cfl:
             step_dt = max(1e-8, float(last_dt))
     else:
+        ic = dict(ic_file="fresh", ic_write="")
         b.fill_random("g", seed=42, distribution="normal", scale=1e-5)
         b["g"] *= z * (Lz - z)
         b.low_pass_filter(scales=0.25)
@@ -645,6 +686,7 @@ def main(argv=None) -> None:
                 Re = flow.grid_average("Re")
                 if not np.isfinite(Re):
                     good = False
+                    stop.reason = "nonfinite"
                     logger.error("Re is not finite; stopping.")
                     break
                 if dts:
@@ -680,7 +722,7 @@ def main(argv=None) -> None:
                   f"{loop / niter:.4f} s/iter | {dof * niter / (comm.size * loop):.4g} DOF-cycles/cpu-s")
             wall = time.time() - t_script
             cpr = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.environ.get("OMP_NUM_THREADS") or 1)
-            log_job(basepath / "outputs" / "jobs.csv", dict(
+            rbc.jobs.append(basepath, dict(
                 finished=datetime.now().isoformat(timespec="seconds"),
                 job_id=os.environ.get("SLURM_JOB_ID", ""), cluster=os.environ.get("CC_CLUSTER", ""),
                 nodes=os.environ.get("SLURM_JOB_NUM_NODES", ""), ranks=comm.size, cpus_per_rank=cpr,
@@ -688,7 +730,8 @@ def main(argv=None) -> None:
                 t_start=f"{start_time:.6g}", t_end=f"{solver.sim_time:.6g}",
                 iter_start=start_iter, iter_end=solver.iteration, wall_s=f"{wall:.1f}",
                 setup_s=f"{t_start - t_script:.1f}", loop_s=f"{time.time() - t_start:.1f}",
-                core_hours=f"{wall * comm.size * cpr / 3600:.2f}", stop_reason=stop.reason or "finished"))
+                core_hours=f"{wall * comm.size * cpr / 3600:.2f}", stop_reason=stop.reason or "finished",
+                stepper=args.stepper, **provenance(), **ic))
         solver.log_stats()
         if wd_file is not None:
             faulthandler.cancel_dump_traceback_later()
