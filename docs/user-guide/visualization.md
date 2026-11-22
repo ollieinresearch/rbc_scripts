@@ -2,7 +2,16 @@
 
 Pictures and movies of the fields themselves, from snapshots. They need
 `SNAPSHOTS=1` in `params.conf` for at least part of a run (snapshots are large; a short
-stretch is usually enough).
+stretch is usually enough). They are made only when you ask, never by the post-processing
+job: from the run directory,
+
+```bash
+sbatch $SCRIPTS_PATH/shell/vis.sh render            # 3D render movie with the spectra
+sbatch $SCRIPTS_PATH/shell/vis.sh slices            # horizontal slices of this run
+sbatch $SCRIPTS_PATH/shell/vis.sh compare RUN ...   # slices of several runs side by side
+```
+
+or the commands below in any job with the visualization environment.
 
 ## Fixed colour scales
 
@@ -96,7 +105,8 @@ points are resampled to a uniform $z$ grid; `--stretch-z` places them evenly as 
 original did, which makes the boundary layers look thicker. Because the vorticity range is
 taken frame by frame, its colours are relative to that frame. `--spectra` adds the spectra at the same instant
 below, so a burst of small-scale energy can be matched to what the flow is doing.
-`post.sh` makes this movie automatically when `SNAPSHOTS=1`.
+Nothing makes this movie automatically: submit `sbatch $SCRIPTS_PATH/shell/vis.sh render`
+from the run directory when you want it (`plot_snapshots`).
 
 Movies are assembled with ffmpeg (loaded with the modules). Frames render in parallel
 ({ref}`vis-workers`), in worker processes that are replaced every `--frames-per-process`
@@ -122,7 +132,7 @@ one applied:
 | Limit | Value |
 |---|---|
 | frames | no more workers than frames to render |
-| cores | the cores the job may use (`os.sched_getaffinity`, which follows the Slurm allocation: 192 in `post.sh`) |
+| cores | the cores the job may use (`os.sched_getaffinity`, which follows the Slurm allocation: 192 in `vis.sh`) |
 | memory | 70% of the memory the job may still use (the cgroup limit, or what the node has free), divided by one frame's estimated peak |
 
 The memory of one frame was measured on two grid sizes and rounded up:

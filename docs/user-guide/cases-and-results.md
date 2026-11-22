@@ -32,17 +32,27 @@ for running ones and stars for resolution studies.
 
 ## `results.csv`: what was computed
 
-Written by {mod}`rbc.collect`, one row per run directory:
+Written by {mod}`rbc.collect` at the top of the run tree, one row per run directory. On
+Trillium, as a job, since it may recompute many runs:
 
 ```bash
-python -m rbc.collect                     # all runs under $DATA_ROOT
-python -m rbc.collect --recalculate       # redo every run's analysis (e.g. after changing AVG_TIME)
-python -m rbc.collect /project/def-goluskin/ollie/ollie_rb_data/3d   # from the project backup
+cd $SCRATCH/ollie_rb_data/3d && sbatch $SCRATCH/rbc_scripts/shell/analyse.sh                  # all runs
+cd $SCRATCH/ollie_rb_data/3d && sbatch $SCRATCH/rbc_scripts/shell/analyse.sh --recalculate    # redo every run (e.g. after changing AVG_TIME)
 ```
 
-For each run it reuses `outputs/*.json` if they are newer than the data, and otherwise
-runs the analysis first. Runs are processed in parallel (`--jobs`). Paths matching
-`--exclude` (default `_old` or `test`) are skipped.
+`analyse.sh` runs `python -m rbc.collect ROOT` (the default ROOT is `$RBC_RUNS`, else
+`$SCRATCH/ollie_rb_data/3d`), then {mod}`rbc.spectra.compare` in every parameter folder
+with two or more runs with spectra. For each run, {mod}`rbc.analysis.pipeline` reuses
+`outputs/*.json` if they are newer than the data and otherwise runs the analysis and
+rewrites the {ref}`reports <reports>`. Runs are processed in parallel (`--jobs`). Every
+parameter folder with two or more runs is then compared ({mod}`rbc.analysis.variants`).
+The output is `ROOT/results.csv` (or `--out`); the figures read it from there
+({data}`rbc.cases.RESULTS_CSV`).
+
+**Nothing is left out silently.** The end of the log lists every folder in the tree that
+was not analysed, with the reason: names that do not follow the naming convention
+({doc}`directories`), folders without `analysis/`, paths matching `--exclude` (default
+`_old` or `test`), and runs whose analysis raised an error.
 
 The table is also written as `results.parquet` when `pyarrow` is importable: the same data
 with column types preserved, convenient for pandas (`pd.read_parquet`).
@@ -53,15 +63,11 @@ Where a point has several resolutions, one row is flagged `production`: the $N_z
 `cases.csv`, else the finest run marked `converged`, else the finest run. Figures use
 production rows unless they need all of them (the resolution study).
 
-### Combining clusters
+### One tree
 
-Each row records the `cluster` it was collected on, and collecting keeps rows from other
-clusters. To combine Fir and Trillium runs, copy the other cluster's table and merge it:
-
-```bash
-scp fir:/path/to/rbc_scripts/data/results.csv results_fir.csv     # from Trillium, say
-python -m rbc.collect --merge results_fir.csv
-```
+All runs are analysed in one place, Trillium's working tree ({doc}`storage`), so there is
+no merging of tables from different clusters. Each row's `origin` is the cluster the run
+belongs to (its `origin.txt`, else the cluster of its last job).
 
 (simple-results)=
 ### A simple `Ra,Pr,Nusselt` file
@@ -103,7 +109,7 @@ resolution figures, which need columns this file does not have.
 
 | Column | Meaning |
 |---|---|
-| `cluster`, `path` | where and which run directory |
+| `origin`, `path` | the cluster the run belongs to (`origin.txt`, else its last job's), and the run directory |
 | `dim`, `log_ra`, `log_pr`, `label` | from the path |
 | `nx`, `ny`, `nz` | grid (modes), from the files |
 | `stepper`, `cfl_safety`, `variant` | timestepper, CFL safety factor (from `params.conf`) and the label suffix (empty for a baseline run) |
@@ -111,7 +117,7 @@ resolution figures, which need columns this file does not have.
 | `t0`, `t1`, `T_avg`, `n_samples` | averaging window and its length |
 | `Nu`, `Nu_se` | Nu from $\langle wT\rangle$ and its batch-means standard error |
 | `Nu_gradT`, `Nu_vort` | Nu from $\langle\lvert\nabla T\rvert^2\rangle$ and from $\langle\lvert\omega\rvert^2\rangle$ |
-| `Nu_plates`, `plate_imbalance_z` | mean of the two plate fluxes; their difference in standard errors (reported, not a convergence check) |
+| `Nu_plates`, `plate_imbalance_z` | mean of the two plate fluxes; their difference in standard errors (only when the plate-flux computation is on; it is currently off) |
 | `section_spread_pct`, `qoi_spread_pct` | largest spread of $Nu-1$ over thirds of the window, and between $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (%) |
 | `vort_diff_pct` | $Nu-1$ from the vorticity identity minus that from $\langle wT\rangle$, in % (resolution diagnostic, not a convergence check) |
 | `converged` | sections within 1% for $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (the original rule) |
@@ -122,6 +128,7 @@ resolution figures, which need columns this file does not have.
 | `Re`, `Re_se`, `Re_rms` | Reynolds number from the volume average and from the profiles |
 | `delta_T`, `delta_T_rms`, `delta_u`, `delta_u_slope` | boundary-layer thicknesses ({doc}`../theory/boundary-layers`) |
 | `n_delta_*` | Chebyshev nodes inside each layer (vertical only) |
+| `uh_peak`, `u_wall_slope` | peak of the horizontal rms velocity and its wall gradient, from which $Re_s$ and $Re_\tau$ follow ({ref}`reports`) |
 | `Nu_flux_spread_pct` | spread of the total heat flux over $z$ (%) |
 | `D_<field>_<panel>` | spectral decades of the time-mean spectrum; field `vel` or `temp`, panel `nz`, `h`, `perp`, `3d`, `meanz` ({doc}`../theory/resolution`) |
 | `Dmin_<field>_<panel>` | smallest decades of any single write |

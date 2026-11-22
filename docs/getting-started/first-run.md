@@ -2,7 +2,8 @@
 
 A complete small simulation: $Ra = 10^5$, $Pr = 1$, 48 Chebyshev modes, one node for an
 hour. It is cheap, and it exercises every part of the workflow: submission, a fresh start,
-the final checkpoint, post-processing, backups, a restart and the figures.
+the final checkpoint, post-processing (with the checkpoint housekeeping), a restart, the
+results table and the figures.
 
 ## 1. Make the run directory
 
@@ -17,8 +18,9 @@ bash $SCRATCH/rbc_scripts/shell/sim_ready.sh
 
 `sim_ready.sh` copies the job script for this cluster (`run_sim.sh`, or
 `run_sim_trillium.sh` on Trillium), `post.sh` and `submit.sh` into the run directory, and
-`params.conf` too unless the directory already has one, so it is safe to rerun in an
-existing run to pick up newer scripts.
+`params.conf` too unless the directory already has one. Rerun in an existing run, it
+replaces the job script (with its `#SBATCH` lines), `post.sh` and `submit.sh`; to pick up
+only a newer `post.sh`, copy that one file.
 
 ## 2. Set the parameters
 
@@ -100,23 +102,25 @@ log stops changing for a long time, see {doc}`../troubleshooting`.
 
 ## 5. Read the results
 
-When the post-processing job has run, `outputs/` holds:
+When the post-processing job has run, `outputs/` holds three reports
+({ref}`reports`) and the data behind them:
 
 | File | What it is |
 |---|---|
-| `info.txt`, `info.pdf` | Nu from three identities, Re, and the {doc}`convergence diagnostics <../theory/convergence>` |
-| `profiles.pdf`, `profiles.json` | mean temperature and velocity profiles, boundary-layer thicknesses |
+| `observables.txt`, `observables.pdf` | Nu from three identities, Re, Pe and the boundary layers: the numbers |
+| `integrity.txt`, `integrity.pdf` | whether to trust them: a verdict line, the {doc}`convergence diagnostics <../theory/convergence>`, the resolution screening, the profiles and the run's health |
+| `resources.txt`, `resources.pdf` | nodes, wall time and core-hours of each job |
+| `nusselt.json`, `profiles.json`, `spectra.json`, `resolution.json` | the numbers, for {mod}`rbc.collect` |
 | `cumulative_spectra_*.pdf`, `spec_range.txt` | time-averaged spectra and {term}`spectral decades` |
-| `jobs.csv` | ranks, wall time and core-hours of each job |
 
-The run has also been copied to `$HOME/ollie_rb_data/3d/ra1e5/pr1e0/48_Gam2_2` and to
-project space ({doc}`../user-guide/storage`), and `data/results.csv` in the repository
-has a row for it.
+The post job's log (`jobs/job_post_<id>.out`) also says whether the simulation ended
+cleanly, that the newest checkpoint loads, that `archive/state.h5` was written, and which
+old checkpoints were deleted ({doc}`../user-guide/storage`). `jobs/jobs.csv` has a row for
+the job.
 
-Open `info.pdf`. The top-left panel is the instantaneous Nu: it rises from 1 (pure
+Open `observables.pdf`. The top-left panel is the instantaneous Nu: it rises from 1 (pure
 conduction) through an overshoot to a statistically steady state. With 50 time units the
-three Nu values in `info.txt` will not yet agree to the precision needed, and
-`converged_stat` will be `False`.
+first line of `integrity.txt` will say `CHECK`, naming the convergence tests that fail.
 
 ## 6. Restart for longer
 
@@ -133,14 +137,21 @@ and submit again. The log now says `Restarting from write 0 at t = 50.0...; runn
 {doc}`../user-guide/restarts` for what else a restart can do (change resolution, start from
 another run).
 
-## 7. Make figures
+## 7. Collect and make figures
+
+The figures read `results.csv` at the top of the run tree, which the analysis of the whole
+tree writes. Submit it as a job from a login node, then make the figures once it has run:
 
 ```bash
+cd $SCRATCH/ollie_rb_data/3d && sbatch $SCRATCH/rbc_scripts/shell/analyse.sh
 cd $SCRATCH/rbc_scripts
 python -m rbc.plots.all --png
 ```
 
-writes every paper figure to `figures/`. With one run most are empty; the
+`analyse.sh` brings every run's outputs up to date, compares the runs of each (Ra, Pr) and
+writes `results.csv`; the end of its log lists any folder it did not analyse, and why
+({doc}`../user-guide/cases-and-results`). `rbc.plots.all` writes every paper figure to
+`figures/`. With one run most are empty; the
 {doc}`../gallery/index` shows what they look like with a full set of runs.
 
 ## Where next

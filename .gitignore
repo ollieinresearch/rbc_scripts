@@ -1,4 +1,4 @@
-# Results stay private until the paper is published (backed up to $HOME and $PROJECT instead)
+# Results stay private until the paper is published (results.csv lives at the top of the run tree)
 data/results*.csv
 data/results*.parquet
 figures/

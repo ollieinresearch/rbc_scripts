@@ -29,8 +29,8 @@ details, which change from time to time.
 
 Your files are in three places on every cluster: {term}`home` (small, backed up),
 {term}`scratch` (large and fast, not backed up) and {term}`project space` (group storage,
-backed up). Simulations run on scratch and are mirrored to home and project space
-automatically; see {doc}`../user-guide/storage`.
+backed up). Simulations run and are analysed on Trillium's scratch, and are copied to
+project space by hand with `archive.sh`; see {doc}`../user-guide/storage`.
 ```
 
 Next: {doc}`install`.

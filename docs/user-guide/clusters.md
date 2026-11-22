@@ -19,7 +19,7 @@ anything not covered here: [Fir](https://docs.alliancecan.ca/wiki/Fir),
 | Job script | `shell/run_sim.sh` | `shell/run_sim_trillium.sh` |
 | Launcher | `srun` | `mpirun`, ranks packed per {term}`L3 cache` |
 | `sbatch` from a compute node | allowed | refused: always use `submit.sh` from a login node |
-| `$PROJECT` | not defined (`/project/def-goluskin/<user>` used) | defined |
+| Project space from jobs | writable | read-only on compute nodes: the archive is written from a data-mover node ({doc}`storage`) |
 | VAST preload | absent, skipped | sourced by `setup.sh` |
 | Cores per node | 192 | 192 |
 
@@ -154,6 +154,7 @@ queue its own post-processing; `submit.sh` leaves a marker so it is never queued
 
 ## Paths
 
-`BACKUP_DIRS` uses `$PROJECT` where it exists and `/project/def-goluskin/$USER` where it
-does not (Fir). Everything else is relative to `$SCRATCH` and `$HOME`, which every
-cluster defines.
+Every path in `params.conf` is relative to `$SCRATCH`, which every cluster defines, so a
+run's settings work on either cluster. Which cluster a run belongs to is in its
+`origin.txt`; a job or `submit.sh` on another cluster warns ({ref}`fir-transfer`). All
+analysis and the archive are on Trillium ({doc}`storage`).

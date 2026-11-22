@@ -17,9 +17,8 @@ That threshold can then be applied to runs without a resolution study.
 ## Steps
 
 1. **Every run has `outputs/nusselt.json`** (and, for the decades measures,
-   `outputs/resolution.json`). Both are written by `post.sh` / `python -m rbc.collect`;
-   for one run: `python -m rbc.analysis.nusselt RUN --t0 auto`, then
-   `python -m rbc.analysis.resolution RUN`.
+   `outputs/resolution.json`). Both are written by `post.sh`, `analyse.sh` and
+   `python -m rbc.collect`; for one run: `python -m rbc.analysis.pipeline RUN --t0 auto`.
 2. **One point** (login node):
 
    ```bash

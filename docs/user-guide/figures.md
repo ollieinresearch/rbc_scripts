@@ -1,7 +1,8 @@
 # Paper figures
 
-Every figure is one module of {mod}`rbc.plots`, reading `data/results.csv` (and
-`data/cases.csv`) and writing a PDF to `figures/` (and a PNG with `--png`).
+Every figure is one module of {mod}`rbc.plots`, reading `results.csv` (at the top of the
+run tree, {data}`rbc.cases.RESULTS_CSV`) and `data/cases.csv`, and writing a PDF to
+`figures/` (and a PNG with `--png`).
 
 ```bash
 python -m rbc.plots.all --png        # all of them

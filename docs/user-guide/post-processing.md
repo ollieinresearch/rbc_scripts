@@ -1,7 +1,61 @@
 # Post-processing a run
 
-`post.sh` does this automatically after every simulation job; each step can also be run
-by hand (with the simulation environment active).
+After every simulation job, `post.sh` checks and prunes the run's checkpoints
+({doc}`storage`) and then runs every analysis step below for that run, ending with three
+reports. Nothing in it plots snapshots or looks at other runs. To redo it by hand (with the
+simulation environment active):
+
+```bash
+python -m rbc.analysis.pipeline RUN --t0 auto --recalculate
+```
+
+Without `--recalculate`, steps whose output is newer than their data are skipped; that is
+what {mod}`rbc.collect` does for every run of the tree. Each step can also be run alone, as
+below.
+
+(reports)=
+## The three reports
+
+Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
+({mod}`rbc.analysis.report`, which can also rewrite them from the JSONs:
+`python -m rbc.analysis.report RUN`).
+
+`observables.txt`, `observables.pdf`: **the numbers**
+: Nu from the three identities with batch-means standard errors (the vorticity one is
+  reported only: it is a resolution diagnostic), Re and Pe = Re Pr, and the boundary
+  layers: $\delta_T$, $\delta_u$ (peak and slope definitions), the peak velocity
+  $U_\text{peak}$ and wall shear rate $S_w$, $Re_s = U_\text{peak}^2 (Ra/Pr)^{1/2} / S_w$
+  and $Re_\tau = \tfrac12 S_w^{1/2} (Ra/Pr)^{1/4}$ (with $h = H/2$), and $Re_\tau Pr$
+  ({doc}`../theory/boundary-layers`). The last line repeats the integrity verdict. The PDF
+  has, for each Nu and for Re, the instantaneous value (whole run in grey, the window in
+  colour, the thirds' means) and the running mean with the standard-error band.
+
+`integrity.txt`, `integrity.pdf`: **whether to trust them**
+: The first line is the verdict: `OK`, or `CHECK:` followed by the rules that failed.
+  The verdict uses the convergence rule on ⟨wT⟩ and ⟨|∇T|²⟩ (thirds within 1%, batch-means
+  standard error, effective samples, section consistency, trend; {doc}`../theory/convergence`),
+  whether the window starts after the MSER-5 end of the transient, and the run's health:
+  rollbacks (a set starting before an earlier one, which replaces data) and gaps in
+  `analysis/`, jobs on more than one cluster or against `origin.txt`, a change of grid or
+  timestepper between jobs, a `nonfinite` stop, `PRUNE_HOLD`, and the label disagreeing
+  with `params.conf`. Below it: the details per identity (including the correlation
+  between neighbouring block means, which should be near 0), the resolution screening
+  ({doc}`../theory/resolution`; reported, not part of the verdict until `testing/`
+  calibrates a threshold), the boundary-layer node counts and the flux $Nu(z)$, and each
+  health check. The PDF: per identity, the series cut into the blocks behind the standard
+  error with each block's mean, the {ref}`blocking plot <blocking-plot>` and the running
+  $\tau_\text{int}$; the whole run with the MSER-5 statistic on the same time axis and the
+  mean against the window start; then the profiles and the two resolution pages.
+
+`resources.txt`, `resources.pdf`: **what it cost**
+: One line per job from `jobs/jobs.csv` (cluster, nodes, ranks, wall hours, core-hours,
+  simulated time, simulated time per wall-hour, seconds per step, stop reason, what the
+  post job pruned) and the totals ({ref}`post-processing-cost`). The PDF: core-hours
+  against simulated time, and speed per job.
+
+Writing the reports removes the files they replace from older versions (`info.txt`,
+`info.pdf`, `profiles.pdf`, `resolution.txt`, `resolution.pdf`), so no stale copy is
+left next to them.
 
 ## Nusselt and Reynolds numbers
 
@@ -9,22 +63,19 @@ by hand (with the simulation environment active).
 python -m rbc.analysis.nusselt RUN --t0 auto
 ```
 
-reads `analysis/` and writes `outputs/nusselt.json`, `outputs/info.txt` and
-`outputs/info.pdf`:
+reads `analysis/` and writes `outputs/nusselt.json`:
 
-- Nu from the three exact identities ({doc}`../theory/nusselt`) and from the plate
-  fluxes;
+- Nu from the three exact identities ({doc}`../theory/nusselt`);
 - Re;
 - for each, the statistics behind {doc}`../theory/convergence`: section means, the
   batch-means standard error (and the autocorrelation one for comparison), autocorrelation
-  time, effective samples, and the section and trend tests;
-- the plate balance, reported but not part of the convergence rule;
+  time, effective samples, the section and trend tests, and the correlation of
+  neighbouring block means;
 - `converged` (the original section rule) and `converged_stat` (the statistical rule).
 
 `--t0` is the start of the averaging window: a time, or `auto` for the MSER-5 estimate of
-the end of the initial transient. `info.pdf` shows the scan of the mean against the
-window start, which is the check that the choice does not matter, and the running
-autocorrelation time with the block means behind the standard error.
+the end of the initial transient. `integrity.pdf` shows the scan of the mean against the
+window start, which is the check that the choice does not matter.
 
 ## Profiles and boundary layers
 
@@ -32,11 +83,11 @@ autocorrelation time with the block means behind the standard error.
 python -m rbc.analysis.profiles RUN --t0 T0
 ```
 
-reads `horizontal_analysis/` and writes the time-averaged profiles (`profiles.npz`), the
-boundary-layer thicknesses and node counts (`profiles.json`) and a figure
-(`profiles.pdf`). The total heat flux $Nu(z)$ is plotted as a check: it is independent of
-$z$ in a converged run, so its spread measures how far from stationary the window is
-({doc}`../theory/boundary-layers`).
+reads `horizontal_analysis/` and writes the time-averaged profiles (`profiles.npz`) and
+the boundary-layer thicknesses and node counts (`profiles.json`); run alone it also draws
+`profiles.pdf` (in the pipeline that figure is a page of `integrity.pdf`). The total heat
+flux $Nu(z)$ is a check: it is independent of $z$ in a converged run, so its spread
+measures how far from stationary the window is ({doc}`../theory/boundary-layers`).
 
 ## Spectra
 
@@ -46,9 +97,10 @@ python -m rbc.spectra.compare RUN/..
 ```
 
 The first writes the time-averaged spectra of one run, the decades table
-`spec_range.txt` and `spectra.json`; the second overlays every resolution of the same
-(Ra, Pr) in `outputs/spectra_compare.pdf` of the parameter folder
-({doc}`../theory/resolution`).
+`spec_range.txt`, `spectra.json` and the cumulative spectra figures; the second overlays
+every resolution of the same (Ra, Pr) in `outputs/spectra_compare.pdf` of the parameter
+folder ({doc}`../theory/resolution`). The post job runs the first; `analyse.sh` runs the
+second for every parameter folder.
 
 ## Resolution tests of one run
 
@@ -56,11 +108,12 @@ The first writes the time-averaged spectra of one run, the decades table
 python -m rbc.analysis.resolution RUN --t0 T0
 ```
 
-writes `outputs/resolution.txt`, `resolution.pdf` and `resolution.json`: decades of the
-x, y and z marginals separately with bootstrap standard errors, derivative-weighted
-decades, pile-up, $k_\text{max}\eta$ per direction, the boundary-layer node counts
-(vertical only) and the identity spread. These are screening tests; `--target` sets the
-decades target (default 4). See {doc}`../theory/resolution`.
+writes `outputs/resolution.json` (and, run alone, `resolution.txt` and `resolution.pdf`;
+in the pipeline both are part of the integrity report): decades of the x, y and z
+marginals separately with bootstrap standard errors, derivative-weighted decades,
+pile-up, $k_\text{max}\eta$ per direction, the boundary-layer node counts (vertical only)
+and the identity spread. These are screening tests; `--target` sets the decades target
+(default 4). See {doc}`../theory/resolution`.
 
 ## Comparing the runs of one point
 
@@ -72,27 +125,31 @@ compares every analysed run in the parameter folder (resolutions, timesteppers, 
 factors, recognised from the labels and `params.conf`) and writes
 `<Ra>/<Pr>/outputs/variants.txt`, `variants.pdf` and `variants.json`: Nu of each run, the
 difference of each pair with its uncertainty, and the systematic bound of each run
-({ref}`resolution-error-budget`). `post.sh` runs both after every job.
+({ref}`resolution-error-budget`). {mod}`rbc.collect` (and so `analyse.sh`) runs it for every
+parameter folder; the post job does not, since it looks at one run only.
 
 ## Choosing the averaging start
 
-`AVG_TIME` in `params.conf` sets it for the automatic post-processing and for
-{mod}`rbc.collect`. `auto` is a sensible default; a number is reproducible and can be
-chosen from `info.pdf`. Profiles and spectra always use the start that the Nusselt
-analysis settled on, so the three agree.
+`AVG_TIME` in `params.conf` sets it for the post job and for {mod}`rbc.collect`. `auto`
+is a sensible default; a number is reproducible and can be chosen from the scan in
+`integrity.pdf`. Profiles and spectra always use the start that the Nusselt analysis
+settled on, so they agree. The integrity verdict says CHECK if a number starts the window
+before the MSER-5 end of the transient.
 
 (post-processing-cost)=
 ## Cost and history of a run
+
+`resources.txt` has the per-job table; on the command line,
 
 ```bash
 python -m rbc.resources RUN --jobs
 ```
 
 prints the number of jobs, simulated time, iterations, mean timestep, wall-clock hours and
-core-hours. Jobs since `outputs/jobs.csv` was introduced are exact. Older ones are
-reconstructed from the output files, as explained in {mod}`rbc.resources`: the wall time
-is a slight underestimate (start-up is missing) and the number of ranks is taken from the
-current `params.conf`.
+core-hours. Jobs recorded in `jobs/jobs.csv` (`outputs/jobs.csv` in older runs, moved
+there by the next job) are exact. Older ones are reconstructed from the output files, as
+explained in {mod}`rbc.resources`: the wall time is a slight underestimate (start-up is
+missing) and the number of ranks is taken from the current `params.conf`.
 
 Slurm's accounting database may still know older jobs:
 

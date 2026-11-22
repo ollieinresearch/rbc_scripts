@@ -9,11 +9,21 @@ bash $SCRIPTS_PATH/shell/submit.sh                    # job script chosen from $
 bash $SCRIPTS_PATH/shell/submit.sh run_sim.sh --time=03:00:00   # explicit script, extra sbatch options
 ```
 
-`submit.sh` makes the `jobs/` folder for the logs, submits the job script, then `post.sh`
-with `--dependency=afterany:<job>`, so
+`submit.sh` makes the `jobs/` folder for the logs, submits the job script, then the
+run's `post.sh` with `--dependency=afterany:<job>` and the name `post_<job>`, so
 post-processing starts when the simulation ends whether it finished, stopped early or
-failed. Plain `sbatch run_sim.sh` also works; the simulation job then tries to queue the
-post-processing itself, which Trillium does not allow ({doc}`clusters`).
+failed, and knows which job it follows. Plain `sbatch run_sim.sh` also works; the
+simulation job then tries to queue the post-processing itself, which Trillium does not
+allow ({doc}`clusters`).
+
+Before submitting, `submit.sh` warns (and submits anyway) if:
+
+- `PRUNE_HOLD` exists: an earlier job ended uncleanly or left a checkpoint that failed the
+  load check, so old checkpoints are being kept ({doc}`storage`);
+- `origin.txt` names another cluster: this run belongs elsewhere, and two clusters writing
+  to one run would produce two different sets with the same number;
+- the run's `post.sh` predates the housekeeping step: copy the new one in
+  (`cp $SCRIPTS_PATH/shell/post.sh .`).
 
 (sbatch-lines)=
 ## The `#SBATCH` lines
@@ -38,7 +48,7 @@ sacct -j <jobid> --format=JobID,Elapsed,State,ExitCode   # after it ends
 
 The log reports the iteration, time, timestep and Re every 500 iterations, and how often
 the timestep changed. Signs of trouble: Re that is NaN (the run stops itself without a
-checkpoint), a timestep shrinking steadily, or a log that stops advancing (see
+checkpoint and records `nonfinite` in `stop_reason.txt`), a timestep shrinking steadily, or a log that stops advancing (see
 {doc}`../troubleshooting`).
 
 (graceful-stop)=
@@ -57,10 +67,12 @@ stopped. Three things end a run cleanly:
    ```
 
 In the last two cases the simulation finishes its current step, all ranks agree to stop,
-and it writes the checkpoint. `stop_reason.txt` records which case it was. Plain
+and it writes the checkpoint. `stop_reason.txt` records which case it was (`finished`,
+`deadline`, `SIGUSR1`; `memory` when the memory guard stopped it the same way). Plain
 `scancel <jobid>` sends SIGTERM, after which Slurm kills the job about 30 seconds later:
 too soon for a large checkpoint, so none is attempted, and the next job restarts from the
-previous one.
+previous one. Only the clean stops above let the post job prune old checkpoints; after
+anything else it writes `PRUNE_HOLD` instead ({doc}`storage`).
 
 Why "all ranks agree" matters, and how it is done, is in {ref}`collective-stop`. To test
 without any of this, set `GRACEFUL_STOP=0`.

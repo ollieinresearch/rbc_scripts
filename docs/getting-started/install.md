@@ -67,7 +67,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .            # add [vis] for 3D rendering, [docs] to build these pages
 ```
 
-Copy `data/results.csv` from the cluster (it is not in git) and every
+Copy `results.csv` from the top of the run tree on Trillium (it is not in git) and pass
+it with `--results`, or set `RBC_RUNS` to the folder you copied it into; then every
 `python -m rbc.plots.*` command works locally, with LaTeX labels if LaTeX is installed.
 
 ## Updating

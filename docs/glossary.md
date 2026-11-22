@@ -62,8 +62,8 @@ cases.csv
   planned). See {doc}`user-guide/cases-and-results`.
 
 results.csv
-  The table written by {mod}`rbc.collect`, one row per run directory. Kept out of git
-  until the paper is published. Columns: {ref}`results-columns`.
+  The table written by {mod}`rbc.collect` at the top of the run tree, one row per run
+  directory. Kept out of git until the paper is published. Columns: {ref}`results-columns`.
 
 production run
   The run used for a parameter point's results when there are several resolutions: among
@@ -89,7 +89,8 @@ set
 checkpoint
 state
   A `state` set holding the full solution, written every `STATE_FREQ` wall-clock seconds
-  and at the end of every job. Restarts start from the newest readable one.
+  and at the end of every job. Restarts start from the newest readable one; the post job
+  keeps the 2 newest.
 
 virtual file
   Dedalus' default parallel output: every rank writes its own process file, and a small
@@ -219,9 +220,20 @@ regrid
 
 scratch
   Large, fast, unbacked-up storage (`$SCRATCH`) where runs live. Old files may be purged.
+  Trillium's holds the working tree of every run. See {doc}`user-guide/storage`.
 
 project space
-  Backed-up group storage (`$PROJECT`, or `/project/def-goluskin/<user>` on Fir).
+  Backed-up group storage (`/project/<allocation>`). Trillium's `rrg-goluskin` space holds
+  the archive; it is read-only from Trillium compute nodes.
+
+archive
+  The copy of every run's keep list on project space, made by `archive.sh`, and also the
+  single checkpoint file `archive/state.h5` in each run. See {doc}`user-guide/storage`.
+
+PRUNE_HOLD
+  File in a run directory written by the post job after an unclean job or a checkpoint
+  that failed the load check; while it exists, no checkpoints are pruned. See
+  {doc}`user-guide/storage`.
 
 home
   Small, backed-up personal storage (`$HOME`).

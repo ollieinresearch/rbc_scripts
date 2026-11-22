@@ -41,6 +41,30 @@ Change the resolution of a coefficient-space checkpoint. See {doc}`../theory/reg
 :prog: python -m rbc.regrid
 ```
 
+(cli-rbc-housekeeping)=
+### `rbc.housekeeping`
+
+After each simulation job: clean-exit check, load check of the newest checkpoint,
+`archive/state.h5`, pruning or `PRUNE_HOLD`. Run by `post.sh`. See {doc}`../user-guide/storage`.
+
+```{argparse}
+:module: rbc.housekeeping
+:func: get_parser
+:prog: python -m rbc.housekeeping
+```
+
+(cli-rbc-archive)=
+### `rbc.archive`
+
+Copy the run tree's keep list to the archive on project space, never overwriting data
+(`shell/archive.sh`, on a data-mover node). See {doc}`../user-guide/storage`.
+
+```{argparse}
+:module: rbc.archive
+:func: get_parser
+:prog: python -m rbc.archive
+```
+
 (cli-rbc-resources)=
 ### `rbc.resources`
 
@@ -53,6 +77,30 @@ Job history and core-hours of runs. See {ref}`post-processing <post-processing-c
 ```
 
 ## Analysis of one run
+
+(cli-rbc-analysis-pipeline)=
+### `rbc.analysis.pipeline`
+
+Every analysis step of one run, then its reports; what `post.sh` runs. See
+{doc}`../user-guide/post-processing`.
+
+```{argparse}
+:module: rbc.analysis.pipeline
+:func: get_parser
+:prog: python -m rbc.analysis.pipeline
+```
+
+(cli-rbc-analysis-report)=
+### `rbc.analysis.report`
+
+Rewrite the observables, integrity and resources reports from a run's JSONs. See
+{ref}`reports`.
+
+```{argparse}
+:module: rbc.analysis.report
+:func: get_parser
+:prog: python -m rbc.analysis.report
+```
 
 (cli-rbc-analysis-nusselt)=
 ### `rbc.analysis.nusselt`

@@ -10,19 +10,23 @@ rbc_scripts/
 │   ├── cases.py               naming conventions, slices, loading cases.csv and results.csv
 │   ├── io.py                  reading file-handler output across restarts
 │   ├── collect.py             all runs -> results.csv
+│   ├── jobs.py                the per-job log jobs/jobs.csv
+│   ├── housekeeping.py        after each job: load check, archive state, pruning
+│   ├── archive.py             copying the keep list to project space
 │   ├── resources.py           job history and core-hours of a run
 │   ├── restart.py             choosing, keeping and pruning checkpoints
 │   ├── regrid.py              changing the resolution of a checkpoint
 │   ├── shutdown.py            collective graceful stop
+│   ├── memguard.py            stopping cleanly before a node runs out of memory
 │   ├── vast.py                file-handler fixes for Trillium, fast restart loading
+│   ├── bench.py, plan.py      choosing resolution and node count (benchmarking)
 │   ├── style/                 Matplotlib style sheets, colours and markers
-│   ├── analysis/              nusselt, profiles, exponents
+│   ├── analysis/              nusselt, profiles, resolution, variants, report, pipeline, exponents
 │   ├── spectra/               core, cumulative, snapshots, compare
 │   ├── plots/                 one module per paper figure, and all
 │   └── vis/                   fields, slices, jointpdf, render3d
-├── data/
-│   ├── cases.csv              the registry of parameter points (in git)
-│   └── results.csv            written by rbc.collect (not in git until publication)
+├── data/cases.csv             the registry of parameter points (in git)
+├── testing/                   resolution-testing scripts, outside the package until validated
 ├── docs/                      these pages
 ├── requirements.txt           simulation environment
 └── requirements_vis.txt       visualization environment
@@ -62,6 +66,12 @@ default CFL safety factor; anything else is written into the label
 
 $N_x$ must be even (RealFourier) and should factor into small primes for the FFTs.
 
+Older runs may have the form `<N_z>_<N_x>` without `Gam` (`162_384`); it is still read.
+A folder in the tree whose name does not follow the convention (`192_old`,
+`144_Gam2_2_old`, `temp_restart`, files at the Pr level) is not a run: {mod}`rbc.collect`
+and {mod}`rbc.archive` leave it out and list it, with the reason, at the end of their
+output. Rename a folder to make it count.
+
 The label is a name; `params.conf` is what the run used (`RES_Z`, `RES_HOR`, `STEPPER`,
 `CFL_SAFETY`), so it wins where the two disagree, and the disagreement is reported
 (`config_mismatch` in `results.csv`, a warning in `variants.txt`). The grid sizes used by
@@ -78,9 +88,13 @@ baseline runs (no stepper or safety suffix) are candidates for the {term}`produc
 ├── params.conf               settings of this run
 ├── run_sim.sh                job script (run_sim_trillium.sh on Trillium)
 ├── post.sh, submit.sh        post-processing job and submission (copied by sim_ready.sh)
-├── jobs/                     job_sim_<jobid>.out and job_post_<jobid>.out, one log per job
+├── origin.txt                the cluster this run belongs to (written by its first job)
+├── jobs/                     job_sim_<jobid>.out and job_post_<jobid>.out, one log per job,
+│                             and jobs.csv, one row per simulation job
 ├── stop_reason.txt           why the last job stopped
+├── PRUNE_HOLD                only after an unclean job: why pruning is off (delete once seen)
 ├── state/                    checkpoints: state_s<N>.h5 (+ state_s<N>/ process files)
+├── archive/state.h5          one recent checkpoint as a single plain file (the one archived)
 ├── restart/restart.h5        link to (or regridded copy of) the checkpoint to restart from
 ├── analysis/                 volume averages, every A_FREQ time units
 ├── horizontal_analysis/      horizontally averaged profiles, every A_FREQ
@@ -91,9 +105,11 @@ baseline runs (no stepper or safety suffix) are candidates for the {term}`produc
 └── watchdog/                 stack dumps, only if a job hung
 ```
 
-`outputs/` holds `nusselt.json`, `info.txt`, `info.pdf`, `profiles.json`,
-`profiles.npz`, `profiles.pdf`, `spectra.json`, `spec_range.txt`, the spectra figures and
-`jobs.csv`; each is described in {doc}`../reference/files`.
+`outputs/` holds only what the analysis writes and can rebuild: the reports
+`observables`, `integrity` and `resources` (`.txt` and `.pdf`), `nusselt.json`,
+`profiles.json`, `profiles.npz`, `spectra.json`, `resolution.json`, `spec_range.txt` and
+the spectra figures; each is described in {doc}`../reference/files`. Runs from before the
+job log moved have `outputs/jobs.csv`; their next job moves it to `jobs/`.
 
 Run directories made with the earlier scripts also contain `plotting.sh` and
 `post_process.sh`, and their job logs at the top level; those scripts are no longer used.
@@ -102,11 +118,11 @@ directory ({doc}`../getting-started/first-run`).
 
 ## Where copies live
 
-The same tree is mirrored, path for path below `$SCRATCH`, into home and project space by
-{doc}`storage`:
+Two copies, the same path below the top of each tree ({doc}`storage`):
 
-| Copy | Path of the example run | Contents |
+| Copy | Top of the tree | Contents |
 |---|---|---|
-| working | `/scratch/ollie/ollie_rb_data/3d/ra1e8/pr1e0/108_Gam2_2` | everything |
-| home | `$HOME/ollie_rb_data/3d/ra1e8/pr1e0/108_Gam2_2` | outputs, analysis, spectra, logs, 2 newest checkpoints |
-| project | `/project/def-goluskin/ollie/ollie_rb_data/3d/ra1e8/pr1e0/108_Gam2_2` | the same |
+| working tree | Trillium `$SCRATCH/ollie_rb_data/3d` | everything; `results.csv` at the top |
+| archive | Trillium project space (`rrg-goluskin`) | the keep list: analysis, horizontal_analysis, spectra, outputs, jobs, `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt`, `origin.txt` |
+
+Runs made on Fir sit in the same layout on Fir's scratch until they are copied over.

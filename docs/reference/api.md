@@ -18,5 +18,5 @@ VTK are documented without importing those packages, so these pages build anywhe
 
 ```{eval-rst}
 .. automodule:: rayleigh_benard
-   :members: get_parser, log_job, main
+   :members: get_parser, provenance, initial_condition, main
 ```

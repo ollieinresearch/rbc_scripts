@@ -57,4 +57,6 @@ Run directories made before 2026 used separate scripts. Where their code went:
 | `param_grid.py`, `rbc_slice.py`, `contour.py`, `res_scaling.py` | {mod}`rbc.plots.param_grid`, {mod}`~rbc.plots.scaling`, {mod}`~rbc.plots.contour`, {mod}`~rbc.plots.resolution` |
 | `plotting_v3.py` | {mod}`rbc.vis.render3d` |
 | `power*.py` | retired |
-| post-processing inside `run_sim.sh`; `post_process.sh`, `plotting.sh` | `shell/post.sh`, a dependent one-node job |
+| post-processing inside `run_sim.sh`; `post_process.sh`, `plotting.sh` | `shell/post.sh`, a dependent one-node job; plotting in `shell/vis.sh`, on request |
+| `backup_and_prune` (backups from the post job) | {mod}`rbc.housekeeping` (pruning, in the post job) and {mod}`rbc.archive` (copies to project space, by hand) |
+| `info.txt`, `info.pdf` | the observables, integrity and resources reports ({mod}`rbc.analysis.report`) |

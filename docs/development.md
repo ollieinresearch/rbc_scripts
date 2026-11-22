@@ -119,7 +119,8 @@ site, and deploys it. To switch it on once:
 
 1. Push the repository to GitHub. On a free account, GitHub Pages needs the repository to
    be **public**; a site published from a private repository needs a paid plan, and is
-   public on the web even then. `data/results.csv` is git-ignored, so no results are
+   public on the web even then. `results.csv` is written outside the repository (at the
+   top of the run tree), and `data/results*.csv` is git-ignored too, so no results are
    published.
 2. In the repository on GitHub: **Settings → Pages → Build and deployment → Source:
    GitHub Actions**.

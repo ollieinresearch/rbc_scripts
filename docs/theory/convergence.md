@@ -6,8 +6,8 @@ averaging window starts too early, **sampling error** because the window is fini
 two: how to tell that a window is long enough and starts late enough, and what the rule
 for calling a run converged should be.
 
-{mod}`rbc.analysis.nusselt` computes every quantity below and writes them to `info.txt`
-and `results.csv`.
+{mod}`rbc.analysis.nusselt` computes every quantity below into `nusselt.json` and
+`results.csv`; the run's {ref}`integrity report <reports>` prints and plots them.
 
 ## Sampling error of a time average
 
@@ -43,7 +43,7 @@ $S(0)/L$, where $S(0) = 2\tau_\text{int}\sigma^2$ is the spectral density at zer
 frequency, so this estimates $\sqrt{S(0)/T}$, the standard error of the whole mean. The
 blocks are made at least $10\,\tau_\text{int}$ long, with between 10 and 20 of them
 (`BLOCK_TAU`, `N_BLOCKS_MIN`, `N_BLOCKS_MAX`); the estimate is then itself uncertain by
-$1/\sqrt{2(n-1)}$, 16% with 20 blocks and 24% with 10, which `info.txt` prints.
+$1/\sqrt{2(n-1)}$, 16% with 20 blocks and 24% with 10, which `integrity.txt` prints.
 
 **Autocorrelation** (`Nu_se_tau`). Estimate $\rho$ from the series and sum it up to the
 smallest window $W$ with $W \ge 5\,\tau_\text{int}(W)$, the automatic windowing of
@@ -55,6 +55,26 @@ standard error to three digits.
 
 The same reasoning for turbulence statistics is set out in detail by
 [Oliver et al. (2014)](#refs-convergence).
+
+(blocking-plot)=
+### Checking the blocks
+
+Two pictures in `integrity.pdf` show whether the blocks are long enough.
+
+**Blocking plot** ([Flyvbjerg and Petersen 1989](#refs-convergence)). The batch-means
+standard error is recomputed for block lengths from a few samples up to a quarter of the
+window. Short blocks are correlated with their neighbours, so their scatter
+underestimates the error; as the blocks lengthen the estimate rises and then levels off
+once they are effectively independent. The plateau is the standard error, and the block
+length used should sit on it. A curve still rising at the longest blocks means the run has
+a timescale comparable to the window: run longer. The error bars, $1/\sqrt{2(n-1)}$ of each
+estimate, show why the plateau gets noisy at long blocks (few of them).
+
+**Block means.** The series is drawn cut into the blocks actually used, with each block's
+mean and the ±SE band. `block_r1` is the correlation between neighbouring block means:
+for independent blocks it scatters about 0 with standard deviation about $1/\sqrt n$, so
+values well above $2/\sqrt n$ mean the standard error is too small. It is reported, not
+tested.
 
 (why-batch-means)=
 ### Why not the autocorrelation estimate
@@ -89,7 +109,7 @@ units, batch means (10 blocks) gave 0.064 for both $\langle wT\rangle$ and
 $\langle|\nabla T|^2\rangle$; the autocorrelation estimate gave 0.061 for
 $\langle|\nabla T|^2\rangle$ but 0.146 for $\langle wT\rangle$, and the two means agreed to
 0.003, far closer than an independent error of 0.13 would allow. The running $\tau(W)$ in
-`info.pdf` shows the mechanism directly: for a series with a derivative term it rises to a
+`integrity.pdf` shows the mechanism directly: for a series with a derivative term it rises to a
 peak and falls back as the negative lobes enter; for a plain correlated series it levels off.
 
 On synthetic series (a correlated base plus a large derivative term, 500 time units, 150
@@ -189,8 +209,8 @@ converged when it changes by less than 0.1% over the last 100 time units, contai
 separate ideas.
 
 *Varying the start time* tests for the transient: if dropping more of the beginning
-changes the mean by more than its standard error, the transient is not over. This is now
-drawn in `info.pdf` (mean over $[t_0, t_1]$ against $t_0$, with a $\pm2$ standard-error
+changes the mean by more than its standard error, the transient is not over. This is
+drawn in `integrity.pdf` (mean over $[t_0, t_1]$ against $t_0$, with a $\pm2$ standard-error
 band), and it is the visual counterpart of the MSER rule below.
 
 *A small change over the last 100 units* is weaker than it looks. Adding a stretch
@@ -214,8 +234,8 @@ idea and fixes the scale.
 
 All four use the batch-means standard error. The thresholds are in
 `rbc.analysis.nusselt.CRITERIA`. The plate imbalance $\overline{Nu_\text{bot} -
-Nu_\text{top}}$ is still computed and printed (in standard errors), but it is not part of
-the rule.
+Nu_\text{top}}$ is not part of the rule (David saw no need to check plate fluxes), and
+its computation is currently switched off in {func}`rbc.analysis.nusselt.compute`.
 
 ```{dropdown} Why 50 effective samples
 :class-container: derivation
@@ -251,12 +271,18 @@ remaining mean: discarding transient data lowers it, discarding steady data rais
 data once the remaining bias is below the noise, so the window start can sensibly be later.
 `AVG_TIME=auto` uses it.
 
-**Start-time scan.** The mean against the window start, in `info.pdf`; it should be flat
-within its band from the chosen start on.
+`integrity.pdf` draws the MSER statistic against the candidate start, on the same time
+axis as the whole run's Nu, with its minimum marked: a clear, single minimum after the
+transient is reassuring; a flat or ragged curve means the choice of start is not
+well determined. The integrity verdict says CHECK if the window starts before `t0_mser`.
+
+**Start-time scan.** The mean against the window start, in `integrity.pdf`; it should be
+flat within its band from the chosen start on.
 
 **Plate balance.** While the mean temperature is still adjusting, the bottom and top plates
-carry different fluxes ({doc}`nusselt`). The imbalance is printed in `info.txt` for
-inspection; it is not part of `converged_stat`.
+carry different fluxes ({doc}`nusselt`). The code for it is in
+{func}`rbc.analysis.nusselt.plate_fluxes` but switched off; it is not part of
+`converged_stat`.
 
 The run's own signals add a further, visual check: the kinetic energy and Nu should
 fluctuate about a level, with no long climb or decay, before the window starts.
@@ -271,7 +297,8 @@ free-fall times, which is a useful planning figure for how long to ask for.
 ## Recommended practice
 
 1. Set `AVG_TIME=auto` (or a time chosen from the start-time scan) and run until
-   `converged_stat` is true; `info.txt` says which test fails.
+   `converged_stat` is true; the verdict at the top of `integrity.txt` names any test
+   that fails.
 2. If only the precision test fails, run longer: the standard error falls like
    $1/\sqrt T$, so halving it takes four times as long.
 3. If the section or trend test fails with good precision, look at the series: something
@@ -286,6 +313,8 @@ free-fall times, which is a useful planning figure for how long to ask for.
   algorithms, in *Functional Integration*, NATO ASI Series B 361, Springer.
 - K. P. White (1997), An effective truncation heuristic for bias reduction in simulation
   output, *Simulation* 69(6), 323–334.
+- H. Flyvbjerg and H. G. Petersen (1989), Error estimates on averages of correlated data,
+  *Journal of Chemical Physics* 91, 461–466.
 - T. A. Oliver, N. Malaya, R. Ulerich and R. D. Moser (2014), Estimating uncertainties in
   statistics computed from direct numerical simulation, *Physics of Fluids* 26, 035101
   ([arXiv:1311.0828](https://arxiv.org/abs/1311.0828)).

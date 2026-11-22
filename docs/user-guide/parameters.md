@@ -61,7 +61,7 @@ other half of a run's settings; they must agree with `N` and `C` below
 | `VAST_PATCH` | on | 0 uses Dedalus' own file-handler code instead of {mod}`rbc.vast`. |
 | `FIXED_GET_FILE` | off | Path of the older `fixed_get_file.py` wrapper, to run the simulation through it (needs `VAST_PATCH=0`). |
 
-## Post-processing and visualization
+## Post-processing (`post.sh`) and visualization (`vis.sh`)
 
 | Variable | Template | Meaning |
 |---|---|---|
@@ -73,12 +73,13 @@ other half of a run's settings; they must agree with `N` and `C` below
 
 ## Storage
 
-| Variable | Template | Meaning |
-|---|---|---|
-| `DATA_ROOT` | `$SCRATCH/ollie_rb_data/3d` | Top of the run tree. Backed up, pruned and collected as a whole. |
-| `BACKUP_DIRS` | `$HOME` and `$PROJECT` | Where the tree is mirrored (same path below `$SCRATCH`). Fir has no `$PROJECT`, so `/project/def-goluskin/$USER` is used there. |
-| `BACKUP_STATES` | 2 | Newest checkpoints copied to each backup; older ones are removed from the backups. |
-| `KEEP_STATES` | 4 | Newest checkpoints kept on scratch after a successful backup. |
+None. The post job keeps the 2 newest checkpoints and rewrites `archive/state.h5` when it
+is more than 7 days old ({mod}`rbc.housekeeping`; `--keep` and `--archive-days` change
+that by hand). The run tree is `$RBC_RUNS` if set, else `$SCRATCH/ollie_rb_data/3d`, for
+`rbc.collect`, `analyse.sh` and `archive.sh`; the archive's path is the argument of
+`archive.sh` ({doc}`storage`). The `params.conf` of older runs still sets `DATA_ROOT`,
+`BACKUP_DIRS`, `LIGHT_BACKUP_DIRS`, `BACKUP_STATES` and `KEEP_STATES`; nothing reads them
+now, and they can be deleted.
 
 ## Paths
 
@@ -96,3 +97,4 @@ other half of a run's settings; they must agree with `N` and `C` below
 | `TEST_SECONDS` | 1200 | Length of each case of `test_parallel`. |
 | `SPEC_TASKS` | 32 | Ranks for `snapshot_spectra`. |
 | `CORES_PER_L3CACHE` | 8 | Trillium: cores sharing an L3 cache; set in `run_sim_trillium.sh`. |
+| `RBC_RUNS` | `$SCRATCH/ollie_rb_data/3d` | Environment variable: top of the run tree for {mod}`rbc.collect`, the figures' `results.csv` and `archive.sh`. |

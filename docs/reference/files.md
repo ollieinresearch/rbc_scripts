@@ -40,7 +40,10 @@ dealiased grid.
 mode-number axes and shell counts; attributes with the grid and box. See
 {mod}`rbc.spectra.core`.
 
-`outputs/jobs.csv`: one row per job:
+`jobs/jobs.csv` ({mod}`rbc.jobs`): one row per simulation job, appended when it ends.
+It cannot be regenerated, so it is with the job logs rather than in `outputs/`. Runs from
+before have `outputs/jobs.csv` with the first 19 columns; the next job moves it here and
+leaves the new columns blank for old rows.
 
 | Column | Meaning |
 |---|---|
@@ -51,22 +54,41 @@ mode-number axes and shell counts; attributes with the grid and box. See
 | `t_start`, `t_end`, `iter_start`, `iter_end` | stretch of simulation covered |
 | `wall_s`, `setup_s`, `loop_s` | wall-clock seconds: total, before the loop, in the loop |
 | `core_hours` | `wall_s × ranks × cpus_per_rank / 3600` |
-| `stop_reason` | `finished`, `deadline`, `SIGUSR1`, ... |
+| `stop_reason` | `finished`, `deadline`, `SIGUSR1`, `memory`, `nonfinite`, ... |
+| `stepper` | the Dedalus timestepper |
+| `dedalus` | Dedalus version |
+| `rbc_commit` | commit of rbc_scripts, with `+dirty` if tracked files had uncommitted changes |
+| `ic_file`, `ic_write` | the checkpoint the job started from (resolved through the `restart/restart.h5` link; for a regridded or archived file, also the set it was made from) and its write number; `fresh` for a random start |
+| `pruned` | filled in by the post job: `yes: kept …; deleted n`, or `no: <reason>` ({mod}`rbc.housekeeping`) |
 
-`stop_reason.txt`: the last job's stop reason. `watchdog/`: stack dumps, kept only if a job
-hung.
+`stop_reason.txt`: the last job's stop reason. `origin.txt`: the cluster the run belongs
+to, written by its first job. `watchdog/`: stack dumps, kept only if a job hung.
+
+## Written by the post-processing job
+
+`archive/state.h5` ({mod}`rbc.housekeeping`): one recent checkpoint as a single plain file
+(one write, the same layout as a state set, no process files), with the attribute
+`archived_from` naming the set and write. Rewritten when more than 7 days old.
+
+`PRUNE_HOLD`: one line per job after which pruning was held (job, reason, Slurm state and
+stop reason). Present only after an unclean job or a failed load check; delete it once
+you have looked.
 
 ## Written by the analysis
 
-`outputs/nusselt.json` (and the readable `info.txt`), from {func}`rbc.analysis.nusselt.compute`:
+`outputs/observables.txt`, `observables.pdf`, `integrity.txt`, `integrity.pdf`,
+`resources.txt`, `resources.pdf`: the reports ({ref}`reports`), from
+{mod}`rbc.analysis.report`.
+
+`outputs/nusselt.json`, from {func}`rbc.analysis.nusselt.compute`:
 `Ra`, `Pr`, the window (`t_start`, `t_end`, `t0`, `t1`, `T_avg`, `n_samples`), `t0_mser`,
 `criteria`, `convergence_qoi`; per identity (`avg_wT`, `avg_grad_T_sq`, and
 `avg_vorticity_sq` if it was written) and for `Re`:
 the value, `sections`, `spread_pct`, `se` (batch means), `n_blocks`, `block_len`,
-`se_rel_uncertainty`, `se_tau`, `tau_int`, `n_eff`, `rel_se`, `p_sections`, `drift_pct`,
-`drift_z`; `plates` (`Nu_bot`, `Nu_top`, `imbalance_pct`,
-`imbalance_z`); `Nu`, `Nu_se`, `qoi_spread_pct`, `vort_diff_pct`, `converged`,
-`converged_stat`.
+`block_r1`, `se_rel_uncertainty`, `se_tau`, `tau_int`, `n_eff`, `rel_se`, `p_sections`,
+`drift_pct`, `drift_z`; `Nu`, `Nu_se`, `qoi_spread_pct`, `vort_diff_pct`, `converged`,
+`converged_stat`; and `plates` (`Nu_bot`, `Nu_top`, `imbalance_pct`, `imbalance_z`) when the
+plate-flux computation is on (currently off).
 
 `outputs/profiles.npz`, from {func}`rbc.analysis.profiles.compute`: arrays `z` (centred,
 $-1/2 \dots 1/2$), `T`, `w_rms`, `uh_rms`, `u2`, `theta_rms`, `nu_z`.
@@ -80,18 +102,20 @@ grid, and `D_`, `Dmin_`, `pileup_` for each field and panel, and `D_<field>_mean
 
 `outputs/spec_range.txt`: the same decades as a table, with the time statistics of $D(t)$.
 
-`outputs/resolution.json` (and `resolution.txt`, `resolution.pdf`), from
-{func}`rbc.analysis.resolution.compute`: the per-direction decades and their errors, the
+`outputs/resolution.json`, from {func}`rbc.analysis.resolution.compute` (its text and
+figures are in the integrity report; `resolution.txt` and `resolution.pdf` only when the
+module is run alone): the per-direction decades and their errors, the
 scale tests, grid spacings, node counts and the run's configuration.
 
 `<Ra>/<Pr>/outputs/variants.json` (and `variants.txt`, `variants.pdf`), from
 {func}`rbc.analysis.variants.run`: per run `B_res`, `B_dt`, `B_sys` and where each came
 from; every pair compared.
 
-Figures: `info.pdf`, `profiles.pdf`, `cumulative_spectra_velocity.pdf`,
-`cumulative_spectra_temperature.pdf`, `decades_timeseries.pdf`; in the parameter folder,
-`outputs/spectra_compare.pdf`; renders and movies in `visualization/`.
+Other figures: `cumulative_spectra_velocity.pdf`, `cumulative_spectra_temperature.pdf`,
+`decades_timeseries.pdf`; in the parameter folder, `outputs/spectra_compare.pdf`; renders
+and movies in `visualization/` (from `vis.sh`).
 
-## Tables in the repository
+## Tables
 
-`data/cases.csv` and `data/results.csv`: {doc}`../user-guide/cases-and-results`.
+`data/cases.csv` in the repository, and `results.csv` at the top of the run tree:
+{doc}`../user-guide/cases-and-results`.

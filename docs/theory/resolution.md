@@ -70,7 +70,9 @@ decades is not meaningfully worse than one at 4.00: by the rule of thumb the dif
 is $10^{-1.975}$ against $10^{-2}$, 1.06% against 1.00%.
 
 {mod}`rbc.analysis.resolution` runs the screening tests of one run and writes
-`outputs/resolution.txt`, `resolution.pdf` and `resolution.json`:
+`outputs/resolution.json`; the text and figures are part of the run's
+{ref}`integrity report <reports>` (run alone, the module writes them to `resolution.txt`
+and `resolution.pdf`):
 
 Decades per direction
 : The x, y and z marginals of velocity and temperature are tested separately (the
@@ -142,7 +144,7 @@ cascade.
 
 The horizontal mean ($k_x=k_y=0$) is left out of the marginals, and it is where the mean
 thermal boundary layer lives. Its spectrum is reported separately (`D_<field>_meanz` in
-`resolution.txt` and `results.csv`).
+`integrity.txt` and `results.csv`).
 
 ## Resolution studies
 
@@ -244,7 +246,8 @@ matter.
   one run, time-averaged, with the 5–95% range over time;
 - `outputs/decades_timeseries.pdf`: $D(t)$ of every write;
 - `outputs/spec_range.txt`: the table of all decades;
-- `outputs/resolution.txt`, `resolution.pdf`: the screening tests of one run;
+- `outputs/integrity.txt`, `integrity.pdf`: the screening tests of one run, with its
+  convergence statistics;
 - `<Ra>/<Pr>/outputs/variants.txt`, `variants.pdf`: every run of one point compared, with
   the bounds;
 - `<Ra>/<Pr>/outputs/spectra_compare.pdf`: every resolution of one point overlaid. The

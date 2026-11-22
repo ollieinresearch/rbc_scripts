@@ -13,7 +13,10 @@ calls {mod}`rbc.restart`, which:
    files <virtual file>` it checks that every process file is present, because a missing
    one reads back as zeros rather than as an error;
 3. takes the newest readable write (or, with `START_TIME`, the write nearest that time);
-4. links it as `restart/restart.h5` and prints its index and time.
+4. if `state/` has no readable set, uses `archive/state.h5` instead, the single-file
+   checkpoint the post job keeps ({doc}`storage`); this is how a run copied back from the
+   archive continues;
+5. links it as `restart/restart.h5` and prints its index and time.
 
 The run then goes on to `restart time + SIM_TIME`. Continuity is exact: the checkpoint
 holds the full state in coefficient space, and the first timestep is the one in use when
@@ -44,9 +47,12 @@ export IC=1
 export RESTART_FROM="$PWD/../64_Gam2_2"
 ```
 
-The newest checkpoint of that run is used (or the one nearest `START_TIME`). If its grid
-differs from this run's (`RES_HOR`, `RES_Z`), it is regridded into `restart/restart.h5`
-first.
+The newest checkpoint of that run is used (or the one nearest `START_TIME`; its
+`archive/state.h5` if it has no state sets). If its grid differs from this run's
+(`RES_HOR`, `RES_Z`), it is regridded into `restart/restart.h5` first. The first job's row
+of `jobs/jobs.csv` records where the initial condition came from (`ic_file`: the source
+run, set and write, or the file it was regridded from), so the record survives after the
+source run has pruned that checkpoint and the link dangles.
 
 `RESTART_FROM` only matters while this run has no checkpoints of its own. From the second
 job on, the run continues from its own `state/` and the setting is ignored (the log says
@@ -92,11 +98,16 @@ python -m rbc.regrid state/state_s12.h5 restart/regridded.h5 --nx 256 --nz 128
 
 ## Keeping and pruning checkpoints
 
+The post job does this after every clean job, keeping 2, and only once the newest
+checkpoint has passed a full read ({mod}`rbc.housekeeping`, {doc}`storage`). By hand:
+
 ```bash
-python -m rbc.restart RUN --keep 4            # list the 4 newest readable checkpoints
-python -m rbc.restart RUN --keep 4 --prune    # and delete older ones
+python -m rbc.restart RUN --keep 2            # list the 2 newest readable checkpoints
+python -m rbc.restart RUN --keep 2 --prune    # and delete older ones
+python -m rbc.housekeeping RUN --dry-run      # what the post job would decide, changing nothing
 ```
 
-Pruning deletes nothing unless that many readable checkpoints exist, and never deletes
-the one `restart/restart.h5` points to. `backup_and_prune` does this automatically after
-a successful backup ({doc}`storage`).
+Order is by set number, which is write order: a job that restarted from an older
+checkpoint writes newer set numbers even though its simulation time is earlier. Pruning
+deletes nothing unless that many readable checkpoints exist, and never deletes the one
+`restart/restart.h5` points to.

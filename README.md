@@ -5,8 +5,8 @@ Prandtl number with [Dedalus](https://dedalus-project.readthedocs.io), run on th
 of the Digital Research Alliance of Canada.
 
 This repository holds the simulation, the job scripts for Fir and Trillium, the `rbc`
-package (restarts, checkpoint management, analysis, convergence and resolution checks,
-results collection) and every figure of the paper.
+package (restarts, checkpoint housekeeping and archiving, analysis and per-run reports,
+convergence and resolution checks, results collection) and every figure of the paper.
 
 **Documentation: https://ollieinresearch.github.io/rbc_scripts/** (built from `docs/`; to build it
 locally, `pip install -e ".[docs]" && sphinx-build -b html docs docs/_build/html`).
@@ -35,7 +35,8 @@ The documentation's *Getting started* section walks through this first run in fu
 sim/rayleigh_benard.py   the Dedalus simulation
 shell/                   job scripts and workflow functions
 rbc/                     analysis, restarts, collection, figures, visualization
-data/cases.csv           registry of parameter points (results.csv is kept out of git)
+data/cases.csv           registry of parameter points (results.csv lives with the runs, out of git)
+testing/                 resolution-testing scripts, outside the package until validated
 docs/                    the documentation
 ```
 

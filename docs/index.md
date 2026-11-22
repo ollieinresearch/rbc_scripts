@@ -31,8 +31,8 @@ first run from submission to figures.
 :link: user-guide/index
 :link-type: doc
 
-How the workflow fits together: parameters, running and restarting, storage and
-backups, post-processing, the results table, figures and visualizations.
+How the workflow fits together: parameters, running and restarting, storage and the
+archive, post-processing and the reports, the results table, figures and visualizations.
 :::
 
 :::{grid-item-card} {fas}`square-root-variable` Theory and methods
@@ -72,9 +72,9 @@ timesteps, MPI binding and more.
 
 ```bash
 bash $SCRIPTS_PATH/shell/submit.sh            # queue a run and its post-processing (login node)
-python -m rbc.collect                         # gather every run into data/results.csv
+sbatch $SCRIPTS_PATH/shell/analyse.sh         # every run's analysis, and results.csv (Trillium, as a job)
 python -m rbc.plots.all --png                 # make every paper figure
-python -m rbc.analysis.nusselt RUN_DIR        # Nu, Re and convergence for one run
+python -m rbc.analysis.pipeline RUN_DIR       # one run's analysis and reports
 scancel --signal=USR1 <jobid>                 # stop a run cleanly, writing a checkpoint
 ```
 

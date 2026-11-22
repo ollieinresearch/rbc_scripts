@@ -21,7 +21,8 @@ where it was stuck: in `get_file` or `create_current_file` means file creation (
 
 **Fix.** Submit with `bash $SCRIPTS_PATH/shell/submit.sh` from a login node, which queues the
 post-processing as a dependent job. For a run already finished:
-`cd RUN && sbatch $SCRIPTS_PATH/shell/post.sh`.
+`cd RUN && sbatch --job-name=post_<simulation job ID> post.sh` (the name tells the
+housekeeping step which job's exit to check).
 :::
 
 :::{dropdown} A multi-node job starts, but ranks on other nodes fail to import modules
@@ -93,9 +94,10 @@ same for `$VIS_ENV_PATH`) and read pip's error, or rerun `shell/install_envs.sh`
 :::{dropdown} The job dies mid-write with an HDF5 error about sizes or byte counts
 **Cause.** Usually a full quota: HDF5 reports the failed write, not the reason.
 
-**Fix.** `diskusage_report`. Delete snapshots or old checkpoints
-(`python -m rbc.restart RUN --keep 4 --prune`), or move data to project space. The newest
-checkpoint may be the corrupt one; the restart skips it automatically.
+**Fix.** `diskusage_report`. Delete snapshots, or old checkpoints in runs where
+`PRUNE_HOLD` has kept them (`python -m rbc.restart RUN --keep 2 --prune` once you have
+checked the run). The newest checkpoint may be the corrupt one; the restart skips it
+automatically, and the post job holds pruning when it fails the load check.
 :::
 
 :::{dropdown} "Re is not finite; stopping."
@@ -158,8 +160,8 @@ The current version starts a single Xvfb in the parent on a free display (its me
 to `visualization/xvfb.log`), checks that rendering works before starting workers, and
 replaces each worker every few frames. If a worker still dies, the pool is rebuilt, Xvfb
 restarted if it died, and the missing frames tried again (`--retries`). Frames already
-written are kept, so running the same command again, or the next post-processing job,
-renders only what is missing. If the server keeps dying, look in `xvfb.log`, and try
+written are kept, so running the same command again (or `vis.sh` again) renders only
+what is missing. If the server keeps dying, look in `xvfb.log`, and try
 fewer `--jobs` or `--stride 2` (memory).
 :::
 
