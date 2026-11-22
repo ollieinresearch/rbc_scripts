@@ -20,6 +20,7 @@ export RANKS_PER_L3CACHE=$(( CORES_PER_L3CACHE / OMP_NUM_THREADS ))   # valid up
 export HDF5_USE_FILE_LOCKING=FALSE
 
 print_params
+record_origin
 load_modules
 determine_ic
 rm -f stop_reason.txt

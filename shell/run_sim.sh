@@ -15,6 +15,7 @@ source "$SETUP_PATH"
 source "$WORKFLOW_PATH"
 
 print_params
+record_origin
 load_modules
 export HDF5_USE_FILE_LOCKING=FALSE
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Functions sourced by run_sim.sh / post.sh. Expects params.conf and setup.sh sourced first.
+# Functions sourced by run_sim*.sh, post.sh and vis.sh. Expects params.conf and setup.sh
+# sourced first.
 # Python tools come from the rbc package: pip install -e $SCRIPTS_PATH into each venv.
 
 SIM_SCRIPT="$SCRIPTS_PATH/sim/rayleigh_benard.py"
@@ -59,11 +60,13 @@ set_deadline() {
 }
 
 
-# A run restarts from its own state/ once it has checkpoints; RESTART_FROM only seeds
-# a new run folder (and may stay set afterwards).
+# A run restarts from its own state/ once it has checkpoints (or, with an empty state/,
+# from its archive/state.h5); RESTART_FROM only seeds a new run folder (and may stay set
+# afterwards).
 determine_ic() {
     local src=${RESTART_FROM:-$PWD}
-    if [[ $IC -eq 1 ]] && { compgen -G "$PWD/state/state_s*.h5" || compgen -G "$src/state/state_s*.h5"; } >/dev/null; then
+    if [[ $IC -eq 1 ]] && { compgen -G "$PWD/state/state_s*.h5" || compgen -G "$src/state/state_s*.h5" \
+            || compgen -G "$PWD/archive/state.h5" || compgen -G "$src/archive/state.h5"; } >/dev/null; then
         rm -f "$PWD"/state/*.lock
         read -r IND T_IC _ < <(python3 -m rbc.restart "$PWD" --from "$src" --time "$START_TIME" \
             --shape "$RES_HOR" "$RES_HOR" "$RES_Z")
@@ -75,6 +78,20 @@ determine_ic() {
         rm -rf restart
         TOTAL_TIME=$SIM_TIME
         IND=-1
+    fi
+}
+
+# origin.txt names the cluster a run belongs to, so that two clusters never write to the
+# same run. The first job writes it; a job on another cluster only warns (submit.sh warns
+# before queueing). After moving a run on purpose: echo <cluster> > origin.txt
+record_origin() {
+    local here=${CC_CLUSTER:-unknown}
+    if [[ ! -s origin.txt ]]; then
+        echo "$here" > origin.txt
+        echo "origin.txt: $here (first job of this run here)"
+    elif [[ $(< origin.txt) != "$here" ]]; then
+        echo "WARNING: origin.txt says this run belongs to $(< origin.txt), but this job runs on $here."
+        echo "         If you moved the run on purpose: echo $here > origin.txt"
     fi
 }
 
@@ -164,36 +181,49 @@ check_ranks() {
     fi
 }
 
-# Post-processing runs as its own 1-node job after the sim job ends (any exit state).
-# Post-processing job, chained to this one. Preferred: queue both from a login node
-# with shell/submit.sh (works on every cluster; required on Trillium, which refuses
-# sbatch from compute nodes). submit.sh leaves .post_queued so this does not double-submit.
+# The run's own post.sh (copied in by sim_ready.sh), else the repository's.
+post_script() {
+    if [[ -f post.sh ]]; then
+        echo "$PWD/post.sh"
+    else
+        echo "no post.sh in $PWD; using $SCRIPTS_PATH/shell/post.sh" >&2
+        echo "$SCRIPTS_PATH/shell/post.sh"
+    fi
+}
+
+# Post-processing job, chained to this one and named post_<this job's ID> (post_job reads
+# the ID from the name). Preferred: queue both from a login node with shell/submit.sh
+# (works on every cluster; required on Trillium, which refuses sbatch from compute nodes).
+# submit.sh leaves .post_queued so this does not double-submit.
 submit_post() {
     if [[ -f .post_queued ]]; then
         echo "post-processing already queued by submit.sh (job $(cat .post_queued))"
         rm -f .post_queued
         return
     fi
+    local post
+    post=$(post_script)
     if [[ ${CC_CLUSTER:-} == trillium ]] || ! sbatch --dependency=afterany:"$SLURM_JOB_ID" \
-            --account="$SLURM_JOB_ACCOUNT" --job-name="post_${SLURM_JOB_NAME}" "$SCRIPTS_PATH/shell/post.sh"; then
+            --account="$SLURM_JOB_ACCOUNT" --job-name="post_${SLURM_JOB_ID}" "$post"; then
         echo "could not queue post-processing from here; on a login node run:"
-        echo "  cd $PWD && sbatch $SCRIPTS_PATH/shell/post.sh"
+        echo "  cd $PWD && sbatch --job-name=post_${SLURM_JOB_ID} $post"
     fi
 }
 
-# AVG_TIME may be a number or "auto" (MSER-5); profiles and spectra then use the window
-# start that rbc.analysis.nusselt actually chose.
+# Everything the post-processing job does: checkpoint housekeeping (load check, weekly
+# archive/state.h5, pruning, or PRUNE_HOLD after an unclean exit; rbc.housekeeping), then
+# this run's analysis and reports. Nothing here plots snapshots, copies to project or looks
+# at other runs: that is vis.sh, the archive command and analyse.sh.
+post_job() {
+    python3 -m rbc.housekeeping "$PWD"
+    post_process
+}
+
+# This run's analysis: Nu and Re, profiles, spectra, resolution, and the observables,
+# integrity and resources reports in outputs/ (rbc.analysis.pipeline). AVG_TIME may be a
+# number or "auto" (MSER-5).
 post_process() {
-    python3 -m rbc.analysis.nusselt "$PWD" --t0 "${AVG_TIME:-0}"
-    local t0
-    t0=$(python3 -c "import json; print(json.load(open('outputs/nusselt.json'))['t0'])") || t0=${AVG_TIME:-0}
-    python3 -m rbc.analysis.profiles "$PWD" --t0 "$t0"
-    if [[ -d spectra ]]; then
-        python3 -m rbc.spectra.cumulative "$PWD" --time="$t0"
-        python3 -m rbc.analysis.resolution "$PWD" --t0 "$t0"
-    fi
-    python3 -m rbc.spectra.compare "$(dirname -- "$PWD")" || true
-    python3 -m rbc.analysis.variants "$(dirname -- "$PWD")" || true
+    python3 -m rbc.analysis.pipeline "$PWD" --t0 "${AVG_TIME:-0}" --recalculate
 }
 
 # 3D render movie with the spectra panel underneath (needs SNAPSHOTS and the vis env).
@@ -220,99 +250,6 @@ plot_compare_slices() {
 # Spectra computed from saved snapshots (runs made before in-sim spectra existed).
 snapshot_spectra() {
     srun -n "${SPEC_TASKS:-32}" -c 1 python3 -m rbc.spectra.snapshots snapshots/snapshots_s*.h5 --plot-every=0
-}
-
-# Mirror every run under DATA_ROOT (same path below $SCRATCH) into two kinds of backup:
-#   BACKUP_DIRS:       analysis, spectra, outputs, logs and the BACKUP_STATES newest
-#                      readable checkpoints; older checkpoints are then removed.
-#   LIGHT_BACKUP_DIRS: analysis, horizontal_analysis, logs and job scripts only.
-# Both kinds also get the benchmarking results in $SCRATCH/bench. On scratch everything
-# but the KEEP_STATES newest checkpoints is then removed, but only if every copy
-# succeeded. Snapshots are not copied.
-backup_and_prune() {
-    local src=${DATA_ROOT:-$SCRATCH/ollie_rb_data/3d} bench=$SCRATCH/bench
-    local rel_root base dst ok=1
-    rel_root=${src#"$SCRATCH"/}
-    local light=(--include='analysis/***' --include='horizontal_analysis/***'
-                 --include='params.conf' --include='stop_reason.txt'
-                 --include='job_*.out' --include='run_sim*.sh')
-    local full=("${light[@]}" --include='spectra/***' --include='outputs/***')
-    for dst in ${BACKUP_DIRS:-$HOME}; do
-        dst="$dst/$rel_root"
-        mkdir -p "$dst" || { ok=0; continue; }
-        rsync -a -m --include='*/' "${full[@]}" --exclude='*' \
-            "$src/" "$dst/" || { echo "backup to $dst failed"; ok=0; continue; }
-        _backup_states "$src" "$dst" || ok=0
-    done
-    for dst in ${LIGHT_BACKUP_DIRS:-}; do
-        dst="$dst/$rel_root"
-        mkdir -p "$dst" || { ok=0; continue; }
-        rsync -a -m --include='*/' "${light[@]}" --exclude='*' \
-            "$src/" "$dst/" || { echo "backup to $dst failed"; ok=0; }
-    done
-    if [[ -d $bench ]]; then
-        for base in ${BACKUP_DIRS:-$HOME} ${LIGHT_BACKUP_DIRS:-}; do
-            mkdir -p "$base/bench" && rsync -a "$bench/" "$base/bench/" \
-                || { echo "backup to $base/bench failed"; ok=0; }
-        done
-    fi
-    if [[ $ok -ne 1 ]]; then
-        echo "a backup failed; nothing pruned on scratch"
-        return 1
-    fi
-    local run
-    while IFS= read -r -d '' run; do
-        python3 -m rbc.restart "${run%/state}" --keep "${KEEP_STATES:-4}" --prune >/dev/null
-    done < <(find "$src" -type d -name state -prune -print0)
-}
-
-# Copy the BACKUP_STATES newest readable checkpoints of each run from $1 to $2,
-# then delete older checkpoints in $2.
-_backup_states() {
-    local src=$1 dst=$2 run rel p ok=1
-    while IFS= read -r -d '' run; do
-        run=${run%/state}
-        rel=${run#"$src"/}
-        mapfile -t keep < <(python3 -m rbc.restart "$run" --keep "${BACKUP_STATES:-2}")
-        [[ ${#keep[@]} -gt 0 ]] || continue
-        mkdir -p "$dst/$rel/state"
-        for p in "${keep[@]}"; do
-            [[ -e $p ]] && { rsync -a "$p" "$dst/$rel/state/" || ok=0; }
-        done
-        [[ $ok -eq 1 ]] && python3 -m rbc.restart "$dst/$rel" --keep "${BACKUP_STATES:-2}" --prune >/dev/null
-    done < <(find "$src" -type d -name state -prune -print0)
-    [[ $ok -eq 1 ]]
-}
-
-# True if a file can be created in directory $1 (made if missing). Tests by writing,
-# since a read-only mount can still pass [[ -w ]] over NFS.
-_writable_dir() {
-    local probe
-    mkdir -p "$1" 2>/dev/null || return 1
-    probe=$(mktemp -p "$1" .rbc_write_test.XXXXXX 2>/dev/null) || return 1
-    rm -f "$probe"
-}
-
-# results.csv (and results.parquet) -> data/ in the repo, then a copy next to the run
-# tree in each backup. Both are git-ignored until the paper is out. Backups that cannot
-# be written from here (home and project on Trillium compute nodes) are skipped, not
-# counted as failures; a failed copy into a writable backup is.
-collect_results() {
-    local src=${DATA_ROOT:-$SCRATCH/ollie_rb_data/3d} dst f ok=0
-    python3 -m rbc.collect "$src" --no-plots --jobs "${SLURM_CPUS_PER_TASK:-8}" || return 1
-    for dst in ${BACKUP_DIRS:-$HOME}; do
-        dst="$dst/${src#"$SCRATCH"/}"
-        if ! _writable_dir "$dst"; then
-            echo "collect_results: $dst is not writable from $(hostname -s); results not copied there"
-            continue
-        fi
-        for f in "$SCRIPTS_PATH"/data/results.csv "$SCRIPTS_PATH"/data/results.parquet; do
-            if [[ -f $f ]]; then
-                cp -p "$f" "$dst/" || ok=1
-            fi
-        done
-    done
-    return $ok
 }
 
 # Quota summary at the top of every job log: a job that fills its quota dies mid-write

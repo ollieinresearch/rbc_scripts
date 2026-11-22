@@ -7,22 +7,16 @@
 #SBATCH --mem=0
 #SBATCH --account=rrg-goluskin
 
-
-# Submitted by run_sim.sh with --dependency=afterany; runs in the same run directory.
+# Queued by submit.sh (or submit_post) to start when the simulation job ends, whatever its
+# exit state, in the run directory and named post_<simulation job ID>. By hand:
+#     sbatch --job-name=post_<simulation job ID> post.sh
+# What it does is post_job in shell/workflow.sh, so this copy only needs replacing when
+# its #SBATCH lines change.
 source params.conf
 source "$SETUP_PATH"
 source "$WORKFLOW_PATH"
 
 load_modules
-# SLURM_CPUS_PER_TASK=1
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK NUMEXPR_MAX_THREADS=$SLURM_CPUS_PER_TASK
 
-post_process
-# if [[ -n $SNAPSHOTS ]]; then
-#     load_modules_plotting
-#     export OMP_NUM_THREADS=1
-#     plot_snapshots
-#     load_modules
-# fi
-# backup_and_prune
-collect_results
+post_job
