@@ -144,14 +144,16 @@ def health(run: Path, res: dict) -> list[tuple[bool, str]]:
                 f"none (restart overlaps total {overlap:.3g} time units, replaced by the later set)")))
     rows = jobs.read(run)
     if rows:
-        clusters = sorted({r["cluster"] for r in rows if r.get("cluster")})
+        seq = [r["cluster"] for r in rows if r.get("cluster")]
+        switches = sum(a != b for a, b in zip(seq, seq[1:]))
         grids = sorted({(r.get("nx"), r.get("ny"), r.get("nz")) for r in rows if r.get("nz")})
         steppers = sorted({r["stepper"] for r in rows if r.get("stepper")})
         stops = Counter(r.get("stop_reason") or "?" for r in rows)
         origin = (run / "origin.txt").read_text().strip() if (run / "origin.txt").exists() else None
-        out.append((len(clusters) <= 1 and (origin is None or not clusters or clusters == [origin]),
-                    f"clusters in jobs.csv: {', '.join(clusters) or '?'}"
-                    + (f"; origin.txt: {origin}" if origin else "")))
+        out.append((switches <= 1 and (origin is None or not seq or seq[-1] == origin),
+                    f"clusters in jobs.csv, in order: {' -> '.join(c for i, c in enumerate(seq) if not i or c != seq[i - 1]) or '?'}"
+                    + (f"; origin.txt: {origin}" if origin else "")
+                    + ("" if switches <= 1 else " (moved back and forth: check no two clusters wrote to this run)")))
         out.append((len(grids) <= 1, "grids in jobs.csv: " + ", ".join("x".join(g) for g in grids)))
         out.append((len(steppers) <= 1, "timesteppers in jobs.csv: " + (", ".join(steppers) or "not recorded")))
         out.append(("nonfinite" not in stops, f"stop reasons over {len(rows)} jobs: "

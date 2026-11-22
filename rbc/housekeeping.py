@@ -136,22 +136,29 @@ def stop_reason(run: Path) -> str | None:
 
 
 def _read_task(dset: h5py.Dataset, base: Path, index: int) -> np.ndarray:
-    """One write of a task, whole, from a plain dataset or a virtual one's process files."""
+    """One write of a task, whole, from a plain dataset or a virtual one's process files.
+
+    Process files are opened one at a time (a full read of a large run touches thousands,
+    more than the usual limit on open files), using the dataset's virtual mapping
+    (:func:`rbc.vast._regions`) to place each block.
+    """
     if not dset.is_virtual:
         return dset[index]
-    from rbc.vast import _read_slab, _regions
+    from rbc.vast import _regions
 
     gshape, regions = _regions(dset, base)
-    ncomp = len(gshape) - 3
-    files = {}
-    try:
-        data = _read_slab(regions, ncomp, (0, 0, 0), gshape[ncomp:], index, files)
-    finally:
-        for h in files.values():
-            h.close()
-    if data is None:
-        raise ValueError(f"{dset.name}: the process files do not cover the whole domain")
-    return data
+    out = np.empty(gshape, dset.dtype)
+    covered = 0
+    for fname, dname, lo, hi in regions:
+        with h5py.File(fname, "r") as f:
+            d = f[dname]
+            if tuple(d.shape[1:]) != tuple(h - l for l, h in zip(lo, hi)):
+                raise ValueError(f"{fname}: {dname} has shape {d.shape[1:]}, the mapping says {lo}..{hi}")
+            out[tuple(slice(l, h) for l, h in zip(lo, hi))] = d[index]
+        covered += int(np.prod([h - l for l, h in zip(lo, hi)]))
+    if covered != int(np.prod(gshape)):
+        raise ValueError(f"{dset.name}: the process files cover {covered} of {int(np.prod(gshape))} values")
+    return out
 
 
 def check_state(path: Path, shape: tuple[int, int, int] | None = None,

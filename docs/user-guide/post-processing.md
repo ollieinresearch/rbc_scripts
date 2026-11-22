@@ -36,7 +36,8 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
   standard error, effective samples, section consistency, trend; {doc}`../theory/convergence`),
   whether the window starts after the MSER-5 end of the transient, and the run's health:
   rollbacks (a set starting before an earlier one, which replaces data) and gaps in
-  `analysis/`, jobs on more than one cluster or against `origin.txt`, a change of grid or
+  `analysis/`, jobs moving between clusters more than once or the last one not on the
+  cluster in `origin.txt`, a change of grid or
   timestepper between jobs, a `nonfinite` stop, `PRUNE_HOLD`, and the label disagreeing
   with `params.conf`. Below it: the details per identity (including the correlation
   between neighbouring block means, which should be near 0), the resolution screening
