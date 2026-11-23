@@ -7,10 +7,12 @@ run tree, {data}`rbc.cases.RESULTS_CSV`) and `data/cases.csv`, and writing a PDF
 ```bash
 python -m rbc.plots.all --png        # all of them
 python -m rbc.plots.all --results nusselt.csv   # Nu figures from a simple Ra,Pr,Nusselt file
+python -m rbc.plots.all --results $SCRATCH/ollie_rb_data/3d/results_running.csv   # preview: every point, running ones included
 ```
 
 Every figure takes `--results`, which may also be a simple three-column file
-({ref}`simple-results`).
+({ref}`simple-results`), or `results_running.csv` to include the points still running
+({ref}`results-running`).
 
 (errorbars)=
 ## Error bars

@@ -117,5 +117,6 @@ and movies in `visualization/` (from `vis.sh`).
 
 ## Tables
 
-`data/cases.csv` in the repository, and `results.csv` at the top of the run tree:
+`data/cases.csv` in the repository, and `results.csv` and `results_running.csv` (the same
+rows, every point counted as finished; {ref}`results-running`) at the top of the run tree:
 {doc}`../user-guide/cases-and-results`.

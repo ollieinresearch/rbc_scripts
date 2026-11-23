@@ -21,6 +21,12 @@ systematic bounds are added to the rows: ``B_res``, ``B_dt``, ``B_sys`` where me
 ``Nu_sys`` / ``Nu_sys_source`` for every production row
 (:func:`rbc.analysis.variants.fill_bounds`). ``results.parquet`` (same table, column types
 preserved) is written too when pyarrow is available.
+
+Next to it, ``results_running.csv`` (and ``.parquet``) is the same table with every row's
+``status`` set to ``finished`` and the status from ``cases.csv`` kept as ``cases_status``
+(:func:`running_table`). The figures normally use only points whose ``cases.csv`` status is
+``finished``; given this table (``--results results_running.csv``) they draw and fit every
+point with its current values, to show what they will look like once every run is done.
 """
 from __future__ import annotations
 
@@ -343,6 +349,35 @@ def write_tables(df: pd.DataFrame, out: Path) -> list[Path]:
     return written
 
 
+def running_table(df: pd.DataFrame, cases: pd.DataFrame | None) -> pd.DataFrame:
+    """``results_running.csv``: every row counted as finished.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        The ``results.csv`` table.
+    cases : pandas.DataFrame or None
+        ``cases.csv`` as loaded by :func:`rbc.cases.load_cases`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Copy of ``df`` with ``status`` = ``finished`` for every row (which
+        :func:`rbc.cases.load_results` keeps instead of joining the one from
+        ``cases.csv``) and ``cases_status``: the status in ``cases.csv`` (``finished``,
+        ``running`` or ``planned``), or ``not in cases.csv``.
+    """
+    out = df.copy()
+    if cases is not None:
+        out = out.merge(cases[["dim", "log_ra", "log_pr", "status"]].rename(columns={"status": "cases_status"}),
+                        on=["dim", "log_ra", "log_pr"], how="left")
+    else:
+        out["cases_status"] = np.nan
+    out["cases_status"] = out["cases_status"].fillna("not in cases.csv")
+    out["status"] = "finished"
+    return out
+
+
 def _t0_arg(v: str):
     """argparse type: a number or ``"auto"``."""
     return v if v == "auto" else float(v)
@@ -396,7 +431,7 @@ def main(argv=None) -> None:
     cases = rc.load_cases() if rc.CASES_CSV.exists() else None
     new = mark_production(new, cases)
     new = fill_bounds(new).sort_values(["dim", "log_ra", "log_pr", "nz"]).reset_index(drop=True)
-    for p in write_tables(new, out):
+    for p in write_tables(new, out) + write_tables(running_table(new, cases), out.with_name(f"{out.stem}_running.csv")):
         print(f"wrote {len(new)} rows to {p}")
     if cases is not None:
         report(new, cases)

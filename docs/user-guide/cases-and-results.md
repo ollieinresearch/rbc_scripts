@@ -57,6 +57,23 @@ was not analysed, with the reason: names that do not follow the naming conventio
 The table is also written as `results.parquet` when `pyarrow` is importable: the same data
 with column types preserved, convenient for pandas (`pd.read_parquet`).
 
+(results-running)=
+### `results_running.csv`: every point as if finished
+
+The figures use only points whose `cases.csv` status is `finished`. To see what they will
+look like once every run is done, `rbc.collect` also writes `results_running.csv` (and
+`.parquet`) next to `results.csv`: the same rows, with `status` set to `finished` for every
+one, and the real status kept as `cases_status` (`finished`, `running`, `planned`, or
+`not in cases.csv`). Give it to any figure:
+
+```bash
+python -m rbc.plots.all --results $SCRATCH/ollie_rb_data/3d/results_running.csv --png
+```
+
+Every point is then drawn and fitted with its production run's current values: for a
+point still running, the finest run so far over the window it has so far. Those values
+can still change, so these figures are previews, not results.
+
 ### Production runs
 
 Where a point has several resolutions, one row is flagged `production`: the $N_z$ pinned in

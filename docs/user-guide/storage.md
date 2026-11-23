@@ -60,7 +60,7 @@ $SCRATCH/ollie_rb_data/3d/ra1e8/pr1e-3/576_Gam2_2
 
 **Kept:** `analysis/`, `horizontal_analysis/`, `spectra/`, `outputs/`, `jobs/` (job logs
 and `jobs.csv`), `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt` and
-`origin.txt`; and `results.csv` at the top. **Never copied:** `state/`, `restart/`,
+`origin.txt`; and `results.csv` and `results_running.csv` at the top. **Never copied:** `state/`, `restart/`,
 `snapshots/`, `watchdog/`, `visualization/`. Snapshots are never deleted by any script
 either; delete them yourself once their movies are made.
 
@@ -83,7 +83,7 @@ first.
 |---|---|---|
 | write-once | output sets in `analysis/`, `horizontal_analysis/`, `spectra/` (a finished job's sets never change: every restart starts a new set number); job logs; `origin.txt` | missing from the archive. If the archive's copy differs, it is a **conflict**. |
 | job table | `jobs/jobs.csv` | newer on scratch and every job in the archive's copy is still in it; otherwise a conflict |
-| derived | `outputs/`, `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt`, `results.csv` | newer on scratch. If the archive's copy is newer, it is a conflict. |
+| derived | `outputs/`, `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt`, `results.csv`, `results_running.csv` | newer on scratch. If the archive's copy is newer, it is a conflict. |
 
 Conflicts are listed at the end and not copied; you decide each by hand. The report also
 lists:
@@ -142,6 +142,6 @@ post job deletes.
 
 ## `results.csv` stays private
 
-`results.csv` (and `results.parquet`) are written at the top of the run tree, not in the
+`results.csv` and `results_running.csv` (and their `.parquet`) are written at the top of the run tree, not in the
 repository, so they stay on the clusters and in the archive until the paper is published.
 `data/results.csv` is still in `.gitignore` in case a copy is put there.

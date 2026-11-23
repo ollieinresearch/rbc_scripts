@@ -437,7 +437,8 @@ def load_results(path: Path | str = RESULTS_CSV, dim: int | None = 3, production
     -------
     pandas.DataFrame
         Rows with added ``Ra``, ``Pr``, and, when ``cases.csv`` exists, ``status`` and
-        ``res_check``.
+        ``res_check``. A table with its own ``status`` column (``results_running.csv``,
+        :func:`rbc.collect.running_table`) keeps it, and only ``res_check`` is joined.
     """
     if is_simple_results(path):
         return read_simple_results(path, dim if dim is not None else 3)
@@ -452,6 +453,8 @@ def load_results(path: Path | str = RESULTS_CSV, dim: int | None = 3, production
     df["Ra"], df["Pr"] = 10.0 ** df["log_ra"], 10.0 ** df["log_pr"]
     if CASES_CSV.exists():
         c = load_cases()[["dim", "log_ra", "log_pr", "status", "res_check"]]
+        if "status" in df:
+            c = c.drop(columns="status")
         df = df.merge(c, on=["dim", "log_ra", "log_pr"], how="left")
     return df.reset_index(drop=True)
 

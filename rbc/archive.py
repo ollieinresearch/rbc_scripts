@@ -12,8 +12,8 @@ Kept per run (:data:`KEEP_DIRS`, :data:`KEEP_FILES`): ``analysis/``,
 ``horizontal_analysis/``, ``spectra/``, ``outputs/``, ``jobs/``, ``archive/state.h5`` (the
 one checkpoint, from :mod:`rbc.housekeeping`), ``params.conf``, ``run_sim*.sh``,
 ``stop_reason.txt`` and ``origin.txt``. Never copied: ``state/``, ``restart/``,
-``snapshots/``, ``watchdog/``, ``visualization/`` and anything else. ``SRC/results.csv`` is
-copied too.
+``snapshots/``, ``watchdog/``, ``visualization/`` and anything else. ``SRC/results.csv`` and
+``SRC/results_running.csv`` (and their ``.parquet``) are copied too.
 
 Each file is classed by what may change it (:func:`kind`) and handled as follows:
 
@@ -26,7 +26,7 @@ Each file is classed by what may change it (:func:`kind`) and handled as follows
     it; otherwise a conflict.
 ``derived``
     ``outputs/``, ``archive/state.h5``, ``params.conf``, ``run_sim*.sh``,
-    ``stop_reason.txt``, ``results.csv``: updated when the working copy is newer; a
+    ``stop_reason.txt``, the results tables: updated when the working copy is newer; a
     conflict if the archive's copy is newer.
 
 Files only in the archive are listed, never deleted. A run with a running job
@@ -51,6 +51,8 @@ from rbc.naming import PARAM_RE, conforming
 KEEP_DIRS = ("analysis", "horizontal_analysis", "spectra", "outputs", "jobs")
 KEEP_FILES = ("archive/state.h5", "params.conf", "stop_reason.txt", "origin.txt")
 KEEP_GLOBS = ("run_sim*.sh",)
+#: Tables at the top of the tree written by rbc.collect.
+RESULT_TABLES = ("results.csv", "results.parquet", "results_running.csv", "results_running.parquet")
 
 def kind(rel: str) -> str:
     """Class of a file by its path inside a run (see the module docstring).
@@ -204,7 +206,7 @@ def scan(src_root: Path) -> tuple[list[Path], list[tuple[str, str]]]:
     runs, skipped = [], []
     for ra in sorted(src_root.iterdir()):
         rel = ra.relative_to(src_root).as_posix()
-        if ra.name in ("results.csv", "results.parquet") or ra.name.startswith("analyse_"):
+        if ra.name in RESULT_TABLES or ra.name.startswith("analyse_"):
             continue
         if not ra.is_dir() or not ra.name.startswith("ra") or not PARAM_RE.match(ra.name):
             skipped.append((rel, "not an ra* folder"))
@@ -300,7 +302,7 @@ def archive(src_root: Path, dst_root: Path, apply: bool = False, verbose: bool =
         if counts["new"] or counts["update"] or counts["conflict"]:
             print(f"{rel_run}: {counts['new']} new, {counts['update']} updated, {counts['same']} unchanged, "
                   f"{counts['conflict']} conflicts")
-    for name in ("results.csv", "results.parquet"):
+    for name in RESULT_TABLES:
         s, d = src_root / name, dst_root / name
         if s.is_file():
             act, why = decide(s, d, "derived")
