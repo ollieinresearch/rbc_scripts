@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from rbc.naming import SAFETY_RE, STEPPER_RE
+
 #: Slices are labelled by their Pr at Ra = 10**RA_REF.
 RA_REF = 5.0
 #: Directory holding ``cases.csv`` (and ``results.csv`` too when ``$RBC_DATA`` is set).
@@ -121,8 +123,6 @@ def folder_value(e: float) -> str:
 
 
 _RUN_RE = re.compile(r"ra(?P<ra>[\d.]+e[-+]?\d+)/pr(?P<pr>[\d.]+e[-+]?\d+)/(?P<res>[^/]+)")
-_STEPPER_RE = re.compile(r"^(rk\d+|rksmr|sbdf\d|cnab\d|mcnab\d|cnlf\d)$", re.I)
-_SAFETY_RE = re.compile(r"^safety(?P<div>\d+(?:p\d+)?)$", re.I)
 
 
 def parse_label(res: str) -> dict:
@@ -163,9 +163,9 @@ def parse_label(res: str) -> dict:
     stepper = safety = None
     tags = []
     for t in suffix:
-        if _STEPPER_RE.match(t):
+        if STEPPER_RE.match(t):
             stepper = t.upper()
-        elif (m := _SAFETY_RE.match(t)):
+        elif (m := SAFETY_RE.match(t)):
             safety = float(m["div"].replace("p", "."))
         else:
             tags.append(t)

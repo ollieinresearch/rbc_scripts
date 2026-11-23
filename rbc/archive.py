@@ -6,7 +6,7 @@ overwriting data.
 Without ``--apply`` it only reports what it would do (a dry run). Use only the standard
 library, so it runs on a data-mover node without the simulation environment
 (``shell/archive.sh`` sets the path). Every run folder ``SRC/ra*/pr*/<label>`` with a
-conforming label (:func:`conforming`) is archived to the same relative path under DEST.
+conforming label (:func:`rbc.naming.conforming`) is archived to the same relative path under DEST.
 
 Kept per run (:data:`KEEP_DIRS`, :data:`KEEP_FILES`): ``analysis/``,
 ``horizontal_analysis/``, ``spectra/``, ``outputs/``, ``jobs/``, ``archive/state.h5`` (the
@@ -40,47 +40,17 @@ from __future__ import annotations
 import argparse
 import csv
 import os
-import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from rbc.naming import PARAM_RE, conforming
+
 KEEP_DIRS = ("analysis", "horizontal_analysis", "spectra", "outputs", "jobs")
 KEEP_FILES = ("archive/state.h5", "params.conf", "stop_reason.txt", "origin.txt")
 KEEP_GLOBS = ("run_sim*.sh",)
-#: Label suffixes that mark a variant run (as in rbc.cases.parse_label).
-VARIANT_RE = re.compile(r"^(rk\d+|rksmr|sbdf\d|cnab\d|mcnab\d|cnlf\d|safety\d+(p\d+)?)$", re.I)
-LABEL_RE = re.compile(r"^(?P<nums>\d+(?:_\d+)?)(?:_Gam[\d.]+_[\d.]+(?P<suffix>(?:_[A-Za-z0-9]+)*))?$")
-PARAM_RE = re.compile(r"^(ra|pr)\d+(\.\d+)?e[-+]?\d+$")
-
-
-def conforming(label: str) -> str | None:
-    """Why a run label does not follow the naming convention, or None if it does.
-
-    Conforming: ``<N_z>[_<N_x>]_Gam<Lx>_<Ly>`` with optional timestepper or safety
-    suffixes (``_rk443``, ``_safety2``), or the older ``<N_z>_<N_x>``.
-
-    Parameters
-    ----------
-    label : str
-        Last part of the run path.
-
-    Returns
-    -------
-    str or None
-    """
-    m = LABEL_RE.match(label)
-    if not m:
-        return "label is not <N_z>[_<N_x>]_Gam<Lx>_<Ly>[_suffix]"
-    if "_Gam" not in label and "_" not in m["nums"]:
-        return "label has no _Gam part and no N_x"
-    bad = [t for t in (m["suffix"] or "").split("_") if t and not VARIANT_RE.match(t)]
-    if bad:
-        return f"unknown label suffix {'_'.join(bad)!r}"
-    return None
-
 
 def kind(rel: str) -> str:
     """Class of a file by its path inside a run (see the module docstring).

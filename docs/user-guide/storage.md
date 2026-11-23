@@ -69,13 +69,13 @@ to project space), with the system `python3`:
 
 ```bash
 ssh tri-dm1                                           # from a Trillium login node (tri-dm1 to tri-dm4)
-bash $SCRATCH/rbc_scripts/shell/archive.sh ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d            # dry run: what would be copied
-bash $SCRATCH/rbc_scripts/shell/archive.sh ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d --apply    # copy
+bash $SCRATCH/rbc_scripts/shell/archive.sh            # dry run: what would be copied
+bash $SCRATCH/rbc_scripts/shell/archive.sh --apply    # copy
 ```
 
-The argument is the folder on `rrg-goluskin` project space that holds the archive's
-`ra*/` folders (`~/links/projects` holds links to
-your allocations' project spaces). Read the dry run first.
+The archive tree is `~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d` (`~/links/projects` holds links to your allocations' project
+spaces): the default, which `$RBC_ARCHIVE` or a first argument replaces. Read the dry run
+first.
 
 **It never overwrites data.** Each file is handled by what may change it:
 

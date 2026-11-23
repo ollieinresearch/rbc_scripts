@@ -13,6 +13,7 @@ rbc_scripts/
 │   ├── jobs.py                the per-job log jobs/jobs.csv
 │   ├── housekeeping.py        after each job: load check, archive state, pruning
 │   ├── archive.py             copying the keep list to project space
+│   ├── naming.py              what counts as a run folder (labels and their suffixes)
 │   ├── resources.py           job history and core-hours of a run
 │   ├── restart.py             choosing, keeping and pruning checkpoints
 │   ├── regrid.py              changing the resolution of a checkpoint
@@ -70,7 +71,10 @@ Older runs may have the form `<N_z>_<N_x>` without `Gam` (`162_384`); it is stil
 A folder in the tree whose name does not follow the convention (`192_old`,
 `144_Gam2_2_old`, `temp_restart`, files at the Pr level) is not a run: {mod}`rbc.collect`
 and {mod}`rbc.archive` leave it out and list it, with the reason, at the end of their
-output. Rename a folder to make it count.
+output; nothing is renamed, moved or deleted, and the post job still analyses and prunes it
+like any run. Rename a folder to make it count. The rules, and the list of allowed
+suffixes (timesteppers and `safety<k>`), are in {mod}`rbc.naming`: a new kind of variant
+suffix is added there.
 
 The label is a name; `params.conf` is what the run used (`RES_Z`, `RES_HOR`, `STEPPER`,
 `CFL_SAFETY`), so it wins where the two disagree, and the disagreement is reported

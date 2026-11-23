@@ -8,7 +8,7 @@ ROOT defaults to :data:`rbc.cases.RUN_ROOT` (``$RBC_RUNS``, else
 says otherwise. ROOT can be any copy of the run tree.
 
 Runs are the folders ``ra*/pr*/<label>`` whose label follows the naming convention
-(:func:`rbc.archive.conforming`) and that have an ``analysis/`` folder. Everything else in
+(:func:`rbc.naming.conforming`) and that have an ``analysis/`` folder. Everything else in
 the tree, and every run matching ``--exclude``, is listed at the end of the log with the
 reason, together with the runs whose analysis failed: nothing is left out silently.
 
