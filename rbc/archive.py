@@ -385,7 +385,7 @@ def get_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m rbc.archive",
                                 description="Copy the run tree's keep list to the archive without overwriting data.")
     p.add_argument("src", type=Path, help="working tree, e.g. $SCRATCH/ollie_rb_data/3d")
-    p.add_argument("dest", type=Path, help="archive, e.g. /project/rrg-goluskin/<you>/ollie_rb_data/3d")
+    p.add_argument("dest", type=Path, help="archive, e.g. ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d")
     p.add_argument("--apply", action="store_true", help="copy (default: report only)")
     p.add_argument("--verbose", "-v", action="store_true", help="list every file copied")
     p.add_argument("--recent-minutes", type=float, default=60.0,

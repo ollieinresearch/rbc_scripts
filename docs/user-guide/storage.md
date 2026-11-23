@@ -8,7 +8,7 @@ folder `ra*/pr*/<label>` ({doc}`directories`) in two places:
 | Copy | Where | Written by | Holds |
 |---|---|---|---|
 | **working tree** | Trillium {term}`scratch`: `$SCRATCH/ollie_rb_data/3d` | the simulation and post-processing jobs, and `analyse.sh` | everything |
-| **archive** | Trillium {term}`project space` (`rrg-goluskin`) | `archive.sh`, run by hand | the keep list below |
+| **archive** | Trillium {term}`project space`: `~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d` | `archive.sh`, run by hand | the keep list below |
 
 The working tree is where all analysis runs: it is writable from compute jobs, and
 `results.csv` sits at its top. The archive is the backed-up copy. Project space is
@@ -55,7 +55,7 @@ python -m rbc.housekeeping RUN --archive now        # in a job: it reads the who
 
 ```text
 $SCRATCH/ollie_rb_data/3d/ra1e8/pr1e-3/576_Gam2_2
-  -> <archive>/ra1e8/pr1e-3/576_Gam2_2
+  -> ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d/ra1e8/pr1e-3/576_Gam2_2
 ```
 
 **Kept:** `analysis/`, `horizontal_analysis/`, `spectra/`, `outputs/`, `jobs/` (job logs
@@ -69,12 +69,13 @@ to project space), with the system `python3`:
 
 ```bash
 ssh tri-dm1                                           # from a Trillium login node (tri-dm1 to tri-dm4)
-bash $SCRATCH/rbc_scripts/shell/archive.sh <archive>            # dry run: what would be copied
-bash $SCRATCH/rbc_scripts/shell/archive.sh <archive> --apply    # copy
+bash $SCRATCH/rbc_scripts/shell/archive.sh ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d            # dry run: what would be copied
+bash $SCRATCH/rbc_scripts/shell/archive.sh ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d --apply    # copy
 ```
 
-`<archive>` is the folder on `rrg-goluskin` project space that holds the archive's
-`ra*/` folders. Read the dry run first.
+The argument is the folder on `rrg-goluskin` project space that holds the archive's
+`ra*/` folders (`~/links/projects` holds links to
+your allocations' project spaces). Read the dry run first.
 
 **It never overwrites data.** Each file is handled by what may change it:
 

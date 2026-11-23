@@ -5,7 +5,7 @@
 #     ssh tri-dm1     # (tri-dm1 to tri-dm4) from a Trillium login node
 #     bash $SCRATCH/rbc_scripts/shell/archive.sh DEST            # dry run: report only
 #     bash $SCRATCH/rbc_scripts/shell/archive.sh DEST --apply    # copy
-# DEST is the archive's run tree, e.g. /project/rrg-goluskin/<you>/ollie_rb_data/3d. Needs
+# DEST is the archive's run tree, ~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d. Needs
 # only python3 from the system (standard library), no modules or venv.
 SCRIPTS_PATH=${SCRIPTS_PATH:-$SCRATCH/rbc_scripts}
 SRC=${RBC_RUNS:-$SCRATCH/ollie_rb_data/3d}

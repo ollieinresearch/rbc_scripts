@@ -123,6 +123,6 @@ Two copies, the same path below the top of each tree ({doc}`storage`):
 | Copy | Top of the tree | Contents |
 |---|---|---|
 | working tree | Trillium `$SCRATCH/ollie_rb_data/3d` | everything; `results.csv` at the top |
-| archive | Trillium project space (`rrg-goluskin`) | the keep list: analysis, horizontal_analysis, spectra, outputs, jobs, `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt`, `origin.txt` |
+| archive | Trillium project space: `~/links/projects/rrg-goluskin/ollie/ollie_rb_data/3d` | the keep list: analysis, horizontal_analysis, spectra, outputs, jobs, `archive/state.h5`, `params.conf`, `run_sim*.sh`, `stop_reason.txt`, `origin.txt` |
 
 Runs made on Fir sit in the same layout on Fir's scratch until they are copied over.
