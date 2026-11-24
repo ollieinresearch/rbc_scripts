@@ -18,7 +18,9 @@ import shutil
 from pathlib import Path
 
 import matplotlib as mpl
+import logging
 
+logging.getLogger("fontTools.ttLib.tables._h_e_a_d").setLevel(logging.ERROR)
 _HERE = Path(__file__).resolve().parent
 
 #: Text width of the paper in inches: \showthe\textwidth in the LaTeX source, in pt,
