@@ -71,7 +71,7 @@ def runs_in(param_dir: Path) -> list[Path]:
     -------
     list of pathlib.Path
     """
-    runs = [p for p in param_dir.iterdir() if p.is_dir() and parse_run_path(p) and (p / "spectra").exists()]
+    runs = [p for p in param_dir.iterdir() if p.is_dir() and parse_run_path(p) and cs.spectra_files(p)]
     return sorted(runs, key=lambda p: (parse_run_path(p)["nz"] or 0, p.name))
 
 
@@ -142,8 +142,9 @@ def main(argv=None) -> None:
         s = mean_spectra(run, a.t0)
         if s is not None:
             specs[run.name] = s
-    if not specs:
-        raise SystemExit(f"no spectra under {a.param_dir}")
+    if len(specs) < 2:
+        print(f"{a.param_dir}: fewer than two runs with spectra files, nothing to compare")
+        return
     out = a.param_dir / "outputs"
     out.mkdir(exist_ok=True)
     plot_overlay(specs, a.panels, out / "spectra_compare.pdf", a.param_dir.as_posix().split("3d/")[-1])

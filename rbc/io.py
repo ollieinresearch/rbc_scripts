@@ -9,6 +9,7 @@ surviving rows are read from disk.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import h5py
@@ -62,6 +63,47 @@ def set_number(path: Path | str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def times(path: Path) -> np.ndarray | None:
+    """Write times of a set file.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+
+    Returns
+    -------
+    numpy.ndarray or None
+        ``scales/sim_time``, or None if the file has none (a set without writes).
+    """
+    with h5py.File(path, "r") as h:
+        t = h.get("scales/sim_time")
+        return None if t is None else t[:]
+
+
+def has_writes(folder: Path | str, name: str | None = None) -> bool:
+    """Whether any set of a file handler holds at least one write.
+
+    Parameters
+    ----------
+    folder : str or pathlib.Path
+        File-handler folder.
+    name : str, optional
+        Handler name (default: the folder's name).
+
+    Returns
+    -------
+    bool
+    """
+    for f in set_files(folder, name):
+        try:
+            t = times(f)
+        except OSError:
+            continue
+        if t is not None and t.size:
+            return True
+    return False
+
+
 def plan_reads(files, t_min=-np.inf, t_max=np.inf):
     """Which rows of which files make one monotonic time series.
 
@@ -76,13 +118,14 @@ def plan_reads(files, t_min=-np.inf, t_max=np.inf):
     -------
     list of tuple
         ``(file, i0, i1)``: rows ``i0:i1`` of each file, later sets winning where they
-        overlap.
+        overlap. A set without writes (no ``scales/sim_time``, or an empty one: a job
+        killed before its first write, or an empty merged file) is left out with a warning.
     """
     segs = []
     for f in files:
-        with h5py.File(f, "r") as h:
-            t = h["scales/sim_time"][:]
-        if t.size == 0:
+        t = times(f)
+        if t is None or t.size == 0:
+            print(f"WARNING {f}: no writes (no scales/sim_time), skipped", file=sys.stderr)
             continue
         kept = []
         for g, i0, i1, tg in segs:
@@ -148,6 +191,9 @@ def load_series(folder, tasks, t_min=-np.inf, t_max=np.inf, name=None, optional=
     ts, chunks = [], {k: [] for k in tasks}
     for f, a, b in plan:
         with h5py.File(f, "r") as h:
+            gone = [k for k in tasks if k not in h["tasks"]]
+            if gone:
+                raise KeyError(f"{f}: missing tasks {gone}, which {plan[0][0].name} has")
             ts.append(h["scales/sim_time"][a:b])
             for k in tasks:
                 chunks[k].append(h["tasks"][k][a:b])

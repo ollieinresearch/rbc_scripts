@@ -104,6 +104,13 @@ every resolution of the same (Ra, Pr) in `outputs/spectra_compare.pdf` of the pa
 folder ({doc}`../theory/resolution`). The post job runs the first; `analyse.sh` runs the
 second for every parameter folder.
 
+Both read `spectra/spectra_s*.h5` written by the simulation, or
+`snapshots/snapshots_s*_spectra.h5` recomputed from snapshots ({mod}`rbc.spectra.snapshots`).
+A `spectra/` folder holding only the `.npz` files of the old interpolate-and-FFT script is
+not used: those assumed Gauss–Lobatto heights, resampled z onto a uniform grid and averaged
+shells, so their decades are not comparable. The integrity report says so, and the run's
+Nu and profiles are unaffected.
+
 ## Resolution tests of one run
 
 ```bash

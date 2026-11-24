@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from rbc import cases as rc
+from rbc import cases as rc, io
 
 #: Identities whose diagnostics enter the convergence columns (as in rbc.analysis.nusselt).
 NU_KEYS = ("avg_wT", "avg_grad_T_sq")
@@ -66,7 +66,8 @@ def find_runs(root: Path, exclude: str) -> tuple[list[Path], list[tuple[str, str
     Returns
     -------
     runs : list of pathlib.Path
-        Sorted run directories: conforming labels with an ``analysis/`` folder.
+        Sorted run directories: conforming labels with an ``analysis/`` folder that holds
+        at least one write.
     skipped : list of tuple of str
         ``(path relative to root, reason)`` for everything else in the tree.
     """
@@ -81,6 +82,8 @@ def find_runs(root: Path, exclude: str) -> tuple[list[Path], list[tuple[str, str
             skipped.append((rel, f"matches --exclude {exclude!r}"))
         elif not (run / "analysis").is_dir():
             skipped.append((rel, "no analysis/ folder"))
+        elif not io.has_writes(run / "analysis"):
+            skipped.append((rel, "analysis/ has no writes"))
         else:
             runs.append(run)
     return sorted(runs), sorted(skipped)

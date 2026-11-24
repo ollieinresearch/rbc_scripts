@@ -80,10 +80,10 @@ def segments(run: Path, folder: str = "analysis") -> pd.DataFrame:
     for f in io.set_files(Path(run) / folder, folder):
         try:
             with h5py.File(f, "r") as h:
-                sc = h["scales"]
+                sc = h.get("scales")
+                if sc is None or "sim_time" not in sc or sc["sim_time"].size == 0:
+                    continue                          # a set without writes
                 t = sc["sim_time"][:]
-                if t.size == 0:
-                    continue
                 it = sc["iteration"][:] if "iteration" in sc else np.full(t.size, -1)
                 wt = sc["wall_time"][:] if "wall_time" in sc else np.full(t.size, np.nan)
                 ts = sc["timestep"][:] if "timestep" in sc else np.full(t.size, np.nan)

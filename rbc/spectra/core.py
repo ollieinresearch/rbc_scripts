@@ -602,6 +602,8 @@ def load_spectra(files):
     modes, attrs = None, None
     for fp in files:
         with h5py.File(fp, "r") as f:
+            if "scales/sim_time" not in f or f["scales/sim_time"].size == 0 or "modes" not in f:
+                continue                              # a set without writes
             if modes is None:
                 modes = {k: f["modes"][k][:] for k in f["modes"]}
                 attrs = dict(f.attrs)
@@ -615,6 +617,8 @@ def load_spectra(files):
             for fld in FIELDS:
                 for k in SPEC_KEYS:
                     data[fld][k].append(f[fld][k][:][keep])
+    if modes is None:
+        raise FileNotFoundError("No spectra files with writes.")
     for fld in FIELDS:
         for k in SPEC_KEYS:
             data[fld][k] = np.concatenate(data[fld][k], axis=0)

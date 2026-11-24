@@ -51,8 +51,11 @@ The output is `ROOT/results.csv` (or `--out`); the figures read it from there
 
 **Nothing is left out silently.** The end of the log lists every folder in the tree that
 was not analysed, with the reason: names that do not follow the naming convention
-({doc}`directories`), folders without `analysis/`, paths matching `--exclude` (default
-`_old` or `test`), and runs whose analysis raised an error.
+({doc}`directories`), folders without `analysis/` or whose `analysis/` holds no writes
+(for example only an empty merged `analysis.h5`), paths matching `--exclude` (default
+`_old` or `test`), and runs whose analysis raised an error. A single set without writes
+(a job killed before its first write) is skipped with a warning naming it; the rest of the
+run is analysed.
 
 The table is also written as `results.parquet` when `pyarrow` is importable: the same data
 with column types preserved, convenient for pandas (`pd.read_parquet`).

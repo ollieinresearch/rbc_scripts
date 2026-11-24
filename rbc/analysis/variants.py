@@ -328,6 +328,8 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
             ax.add_patch(plt.Rectangle((i - 0.3, r["Nu_avg_wT"] - r["B_sys"]), 0.6, 2 * r["B_sys"],
                                        color=c, alpha=0.25, lw=0))
         for k, (q, (mk, filled)) in enumerate(marks.items()):
+            if not np.isfinite(r[f"Nu_{q}"]):          # e.g. no <|grad T|^2> in a v2 run
+                continue
             ax.errorbar(i + (k - 0.5) * 0.24, r[f"Nu_{q}"], yerr=2 * r[f"se_{q}"], fmt=mk, ms=5, capsize=3,
                         ecolor=c, **style.marker_kw(c, filled))
     ax.set_xticks(x, df["label"], rotation=25, ha="right", fontsize=8)
@@ -342,7 +344,8 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
     if len(res):
         for col, ls in (("x", "-"), ("y", "--"), ("z", ":")):
             for fld, c in (("vel", "k"), ("temp", "0.6")):
-                ax.plot(res.index, res[f"D_{fld}_{col}"], ls=ls, marker=".", color=c, label=f"{fld} {col}")
+                if np.isfinite(res[f"D_{fld}_{col}"]).any():
+                    ax.plot(res.index, res[f"D_{fld}_{col}"], ls=ls, marker=".", color=c, label=f"{fld} {col}")
         ax.axhline(4, color="0.4", lw=0.8, ls="--")
         ax.legend(fontsize=7, ncol=2)
     ax.set_xticks(x, df["label"], rotation=25, ha="right", fontsize=8)

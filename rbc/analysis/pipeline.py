@@ -19,7 +19,10 @@ Steps, each skipped if its output is newer than its data (unless ``--recalculate
    report is missing.
 
 Steps 2-4 use the window start that step 1 chose. A run without profiles in that window
-keeps its Nu; only the boundary-layer numbers are left out.
+keeps its Nu; only the boundary-layer numbers are left out. Steps 3 and 4 need spectra
+files (:func:`rbc.spectra.core.spectra_files`: ``spectra/spectra_s*.h5``, or
+``snapshots/snapshots_s*_spectra.h5`` recomputed from snapshots); a ``spectra/`` folder
+holding only the old scripts' ``.npz`` files counts as none.
 """
 from __future__ import annotations
 
@@ -137,17 +140,19 @@ def process(run: Path, recalc: bool = False, t0=None, plots: bool = True) -> lis
             np.savez(out / "profiles.npz", **{k: v for k, v in prof.items() if k != "diag"})
             (out / "profiles.json").write_text(json.dumps(prof["diag"], indent=1))
             log.append("profiles")
-    if (run / "spectra").exists() and (recalc or stale(out / "spectra.json", run / "spectra")
-                                       or newer(out / "nusselt.json", out / "spectra.json")):
+    from rbc.spectra import core as cs
+    spec = cs.spectra_files(run)
+    spec_dir = spec[0].parent if spec else None
+    if spec and (recalc or stale(out / "spectra.json", spec_dir) or newer(out / "nusselt.json", out / "spectra.json")):
         from rbc.spectra import cumulative
         if plots:
             cumulative.run(run, "auto", t_win, 0.0)
         else:
             _spectra_json_only(run, t_win)
         log.append("spectra")
-    if (run / "spectra").exists() and (recalc or stale(out / "resolution.json", run / "spectra")
-                                       or newer(out / "nusselt.json", out / "resolution.json")
-                                       or newer(out / "profiles.json", out / "resolution.json")):
+    if spec and (recalc or stale(out / "resolution.json", spec_dir)
+                 or newer(out / "nusselt.json", out / "resolution.json")
+                 or newer(out / "profiles.json", out / "resolution.json")):
         from rbc.analysis import resolution
         s, spec, window = resolution.compute(run, t_win)
         (out / "resolution.json").write_text(json.dumps(s, indent=1, default=float))

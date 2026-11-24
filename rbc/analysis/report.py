@@ -100,14 +100,36 @@ def set_history(run: Path) -> list[dict]:
     out = []
     for f in io.set_files(run / "analysis", "analysis"):
         try:
-            with h5py.File(f, "r") as h:
-                t = h["scales/sim_time"][:]
+            t = io.times(f)
         except OSError:
             continue
-        if t.size:
+        if t is not None and t.size:
             out.append(dict(set=io.set_number(f), t0=float(t[0]), t1=float(t[-1]), n=int(t.size),
                             dt=float(np.median(np.diff(t))) if t.size > 1 else np.nan))
     return out
+
+
+def no_spectra_reason(run: Path) -> str:
+    """Why a run has no resolution screening, for the integrity report.
+
+    Parameters
+    ----------
+    run : pathlib.Path
+        Run directory.
+
+    Returns
+    -------
+    str
+    """
+    from rbc.spectra import core as cs
+    sp = Path(run) / "spectra"
+    if cs.spectra_files(run):
+        return "no resolution.json (spectra files exist: rerun the analysis)"
+    if sp.is_dir() and any(sp.glob("*.npz")):
+        return "spectra/: old .npz files only, not used (made before the coefficient spectra; not comparable)"
+    if sp.is_dir():
+        return "spectra/ has no spectra files"
+    return "no spectra/ folder"
 
 
 def health(run: Path, res: dict) -> list[tuple[bool, str]]:
@@ -338,7 +360,7 @@ def integrity_text(run: Path, res: dict, prof: dict, rs: dict, checks: list, ver
     if rs:
         L += ["  " + x for x in resolution.text(rs)]
     else:
-        L.append("  no resolution.json (no spectra/ folder): not available")
+        L.append("  " + no_spectra_reason(run) + ": not available")
     if prof:
         L += ["", "  Chebyshev nodes in the bottom boundary layer: "
               + ", ".join(f"{k[2:]} {v}" for k, v in prof.items() if k.startswith("n_delta"))]
