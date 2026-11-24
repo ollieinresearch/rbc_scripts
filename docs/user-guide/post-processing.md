@@ -134,8 +134,18 @@ compares every analysed run in the parameter folder (resolutions, timesteppers, 
 factors, recognised from the labels and `params.conf`) and writes
 `<Ra>/<Pr>/outputs/variants.txt`, `variants.pdf` and `variants.json`: Nu of each run, the
 difference of each pair with its uncertainty, and the systematic bound of each run
-({ref}`resolution-error-budget`). {mod}`rbc.collect` (and so `analyse.sh`) runs it for every
+({ref}`resolution-error-budget`). Only runs that pass `converged_stat` are paired; the rest
+are listed as not used. {mod}`rbc.collect` (and so `analyse.sh`) runs it for every
 parameter folder; the post job does not, since it looks at one run only.
+
+After the folders, {mod}`rbc.collect` sets the resolution criteria from the studies and
+writes `criteria.txt` next to `results.csv`: the bars, which study sets each, the flagged
+studies and every production run's margin ({ref}`resolution-criteria`). To read them from an
+existing table without collecting again:
+
+```bash
+python -m rbc.analysis.criteria --results results.csv
+```
 
 ## Choosing the averaging start
 

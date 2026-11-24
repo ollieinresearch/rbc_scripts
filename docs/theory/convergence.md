@@ -351,6 +351,17 @@ synthetic signals a quarter to a third of scans touched the edge somewhere. Look
 departure. (Earlier versions drew $\pm2\,\text{se}\sqrt{T/(t_1 - t_0)}$ around each point,
 which ignores the shared data and was up to four times too wide near the start.)
 
+The scan has 40 start times, evenly spaced with the window start on the grid: up to 20
+before it (as many as fit after the start of the record) and the rest from the window
+start to halfway between it and the end of the window. With $a$ the start of the record,
+$s$ the window start and $m = s + (t_1 - s)/2$, $L$ points before $s$ at spacing
+$d = (m - s)/(39 - L)$ fit when $Ld \le s - a$, so
+
+$$
+L = \min\!\Big(20,\ \Big\lfloor \frac{39\,(s - a)}{m - a} \Big\rfloor\Big), \qquad
+t_k = s + (k - L)\,d,\quad k = 0,\dots,39 .
+$$
+
 **Plate balance.** While the mean temperature is still adjusting, the bottom and top plates
 carry different fluxes ({doc}`nusselt`). The code for it is in
 {func}`rbc.analysis.nusselt.plate_fluxes` but switched off; it is not part of

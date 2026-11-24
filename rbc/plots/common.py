@@ -1,11 +1,11 @@
 """Fits and small helpers shared by the paper figures.
 
 Error bars (``--errorbars`` on every figure command)
-    ``all`` (default): a capped bar of ±1 standard error (statistical) and a thin uncapped
-    whisker out to ±(standard error + systematic bound), the bound ``Nu_sys`` from
-    resolution and timestepping (:mod:`rbc.analysis.variants`); fitted slopes are quoted
-    as ``m ± stat ± sys``. ``stat``: the statistical bar only. ``none``: no bars and no ±
-    in the legends. The systematic part is drawn only where it is known.
+    ``stat`` (default): a capped bar of ±1 standard error. ``all``: also a thin uncapped
+    whisker out to ±(standard error + systematic bound), the bound ``Nu_sys`` measured from
+    resolution and timestep pairs (:mod:`rbc.analysis.variants`), drawn only where one was
+    measured; fitted slopes are quoted as ``m ± stat ± sys``. ``none``: no bars and no ±
+    in the legends.
 """
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ def add_errorbar_arg(p) -> None:
     ----------
     p : argparse.ArgumentParser
     """
-    p.add_argument("--errorbars", choices=ERRORBARS, default="all",
-                   help="all: statistical bars and statistical + systematic whiskers; stat: statistical only; "
-                        "none: no error bars")
+    p.add_argument("--errorbars", choices=ERRORBARS, default="stat",
+                   help="stat: statistical bars (default); all: also statistical + systematic whiskers where a "
+                        "bound was measured; none: no error bars")
 
 
 def sys_values(df, q):

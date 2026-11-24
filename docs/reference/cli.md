@@ -146,6 +146,17 @@ Compare the runs of one (Ra, Pr) and bound the systematic error of Nu. See {ref}
 :prog: python -m rbc.analysis.variants
 ```
 
+(cli-rbc-analysis-criteria)=
+### `rbc.analysis.criteria`
+
+Resolution criteria from the studies, and every run's margin to them. See {ref}`resolution-criteria`.
+
+```{argparse}
+:module: rbc.analysis.criteria
+:func: get_parser
+:prog: python -m rbc.analysis.criteria
+```
+
 (cli-rbc-spectra-cumulative)=
 ### `rbc.spectra.cumulative`
 

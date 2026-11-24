@@ -17,10 +17,12 @@ Each run's ``outputs/`` is brought up to date by :func:`rbc.analysis.pipeline.pr
 averaging window starts at AVG_TIME from the run's ``params.conf`` unless ``--t0`` is
 given), one process per run. Then every parameter folder with two or more runs is
 compared (:mod:`rbc.analysis.variants`, ``<Ra>/<Pr>/outputs/variants.*``) and the
-systematic bounds are added to the rows: ``B_res``, ``B_dt``, ``B_sys`` where measured, and
-``Nu_sys`` / ``Nu_sys_source`` for every production row
-(:func:`rbc.analysis.variants.fill_bounds`). ``results.parquet`` (same table, column types
-preserved) is written too when pyarrow is available.
+systematic bounds are added to the rows: ``B_res``, ``B_dt``, ``B_sys`` and ``Nu_sys`` (the
+bound the figures draw, equal to ``B_sys``) where measured, nothing where not. Last, the
+resolution studies set the resolution criteria (:mod:`rbc.analysis.criteria`,
+``ROOT/criteria.txt``) and every row gets ``crit_*`` columns with its margin to them.
+``results.parquet`` (same table, column types preserved) is written too when pyarrow is
+available.
 
 Next to it, ``results_running.csv`` (and ``.parquet``) is the same table with every row's
 ``status`` set to ``finished`` and the status from ``cases.csv`` kept as ``cases_status``
@@ -42,6 +44,7 @@ import numpy as np
 import pandas as pd
 
 from rbc import cases as rc, io
+from rbc.analysis import criteria
 
 #: Identities whose diagnostics enter the convergence columns (as in rbc.analysis.nusselt).
 NU_KEYS = ("avg_wT", "avg_grad_T_sq")
@@ -245,25 +248,20 @@ def add_variants(df: pd.DataFrame, plots: bool) -> pd.DataFrame:
     return df
 
 
-def fill_bounds(df: pd.DataFrame) -> pd.DataFrame:
-    """``Nu_sys`` and ``Nu_sys_source`` for every row (see
-    :func:`rbc.analysis.variants.fill_bounds`), estimated per dimension.
+def sys_bounds(df: pd.DataFrame) -> pd.DataFrame:
+    """``Nu_sys``, the systematic bound the figures draw: ``B_sys`` where measured.
 
     Parameters
     ----------
     df : pandas.DataFrame
-        Rows with the ``production`` flag.
+        Rows.
 
     Returns
     -------
     pandas.DataFrame
+        Copy with ``Nu_sys`` (NaN where no bound was measured or inherited).
     """
-    from rbc.analysis import variants
-
-    if "B_sys" not in df:
-        df = df.assign(B_sys=np.nan)
-    parts = [variants.fill_bounds(g) for _, g in df.groupby("dim", sort=False)]
-    return pd.concat(parts).loc[df.index] if parts else df
+    return df.assign(Nu_sys=df["B_sys"] if "B_sys" in df else np.nan)
 
 
 def mark_production(df: pd.DataFrame, cases: pd.DataFrame | None) -> pd.DataFrame:
@@ -435,7 +433,9 @@ def main(argv=None) -> None:
     new = add_variants(pd.DataFrame(rows), not a.no_plots)
     cases = rc.load_cases() if rc.CASES_CSV.exists() else None
     new = mark_production(new, cases)
-    new = fill_bounds(new).sort_values(["dim", "log_ra", "log_pr", "nz"]).reset_index(drop=True)
+    new = sys_bounds(new).sort_values(["dim", "log_ra", "log_pr", "nz"]).reset_index(drop=True)
+    if len(new):
+        new = criteria.run(new, out.parent)
     for p in write_tables(new, out) + write_tables(running_table(new, cases), out.with_name(f"{out.stem}_running.csv")):
         print(f"wrote {len(new)} rows to {p}")
     if cases is not None:

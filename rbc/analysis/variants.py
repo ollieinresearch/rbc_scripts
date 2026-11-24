@@ -5,15 +5,20 @@ of the same flow. This module pairs them up and turns each difference into a bou
 systematic error of Nu. Writes ``PARAM_DIR/outputs/variants.txt``, ``variants.pdf`` and
 ``variants.json`` (read by :mod:`rbc.collect`). Usage::
 
-    python -m rbc.analysis.variants PARAM_DIR [--tol 0.5]
+    python -m rbc.analysis.variants PARAM_DIR [--tol 1]
 
 Each run needs ``outputs/nusselt.json`` (and, for the decades panel,
 ``outputs/resolution.json``). The configuration of a run comes from its ``params.conf``
 and its label (:func:`rbc.cases.run_config`).
 
+Only runs that pass the statistical convergence rule (``converged_stat`` in
+``nusselt.json``) are paired: an average that has not settled says nothing about the bias.
+The others are listed as not used, with the reason.
+
 Resolution pairs
     Runs with the same timestepper and safety factor but different (N_z, N_x). Each run
-    is compared with the finest of its group; the finest with the next coarser one.
+    is compared with the finest converged run of its group; that run with the next
+    coarser one.
 Timestep pairs
     Runs with the same (N_z, N_x) but a different timestepper or safety factor, each
     compared with the baseline (the run whose label has no suffix).
@@ -29,8 +34,11 @@ For a pair, with Q = Nu - 1 from ⟨wT⟩ (⟨|∇T|²⟩ is reported alongside)
 
 ``bound`` is a 95% upper bound on |delta|, used as the bias bound of both runs. For the
 finest run this is conservative: with exponential convergence its own error is a small
-fraction of the difference to a coarser run. A pair ``agrees`` if |delta| ≤ max(2 sigma,
-tol (Nu - 1)). Per run: ``B_res`` (from its resolution pair), ``B_dt`` (largest bound of
+fraction of the difference to a coarser run. A pair ``agrees`` if bound ≤ tol (Nu - 1):
+the confidence interval of delta lies inside ±tol, an equivalence test (two one-sided
+tests, Schuirmann 1987), so a pair too noisy to show agreement does not agree.
+``status`` refines this: ``good`` (agrees), ``bad`` (|delta| - 2 sigma > tol, shown to
+differ), otherwise ``likely good`` or ``likely bad`` by the point estimate. Per run: ``B_res`` (from its resolution pair), ``B_dt`` (largest bound of
 its timestep pairs) and ``B_sys = B_res + B_dt``, added linearly because they are biases,
 not random errors. All bounds are in Nu units (the same for Nu and Nu - 1).
 
@@ -41,8 +49,7 @@ Inherited bounds
     step, dt shrinks as the grid is refined, so the time error does not grow. Inherited
     values are marked ``inherited from <label>``.
 
-:func:`fill_bounds` estimates a bound for runs without a measured one, for
-:mod:`rbc.collect`.
+Runs without a measured or inherited bound have none: nothing is estimated.
 """
 from __future__ import annotations
 
@@ -58,7 +65,7 @@ from rbc import cases as rc
 #: Identities compared: key in nusselt.json -> label.
 QOIS = {"avg_wT": "<wT>", "avg_grad_T_sq": "<|grad T|^2>"}
 #: Default agreement tolerance, in percent of Nu - 1.
-TOL_PCT = 0.5
+TOL_PCT = 1.0
 #: Colours of the pair kinds in variants.pdf.
 PAIR_COLOURS = {"resolution": "#4477AA", "timestep": "#EE7733", "code": "#009988"}
 #: Implicit solves per step, for the cost estimate (Dedalus IMEX schemes).
@@ -107,9 +114,10 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
     -------
     pandas.DataFrame
         One row per run with ``label``, ``path``, ``nz``, ``nx``, ``stepper``,
-        ``safety``, ``variant``, ``code``, ``grid`` (N_z N_x N_y), ``cost`` (:func:`cost`), ``mismatch``, Nu and standard
-        error per identity (``Nu_<qoi>``, ``se_<qoi>``) and ``D_run`` when the run has
-        ``resolution.json``. Sorted by cost.
+        ``safety``, ``variant``, ``code``, ``grid`` (N_z N_x N_y), ``cost`` (:func:`cost`), ``mismatch``,
+        ``converged`` (``converged_stat``, else the section rule; True if neither is
+        recorded), Nu and standard error per identity (``Nu_<qoi>``, ``se_<qoi>``) and
+        ``D_run`` when the run has ``resolution.json``. Sorted by cost.
     """
     rows = []
     for run in sorted(p for p in Path(param_dir).iterdir() if p.is_dir()):
@@ -124,6 +132,7 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
         r = dict(label=run.name, path=str(run), nz=nz, nx=nx, ny=ny, stepper=cfg["stepper"],
                  safety=cfg["safety"], variant=cfg["variant"], code=cfg["code"],
                  mismatch="; ".join(cfg["mismatch"]),
+                 converged=nu.get("converged_stat", nu.get("converged")) is not False,
                  grid=float(nz * nx * ny) if nz and nx else np.nan,
                  cost=cost(nz, nx, ny, cfg["stepper"], cfg["safety"]), D_run=res.get("D_run", np.nan),
                  D_run_at=res.get("D_run_at", ""))
@@ -153,24 +162,51 @@ def compare(a: pd.Series, b: pd.Series, kind: str, tol_pct: float) -> dict:
     -------
     dict
         ``a``, ``b``, ``kind`` and, per identity q, ``delta_<q>``, ``sigma_<q>``,
-        ``z_<q>``, ``pct_<q>`` (delta in % of Nu_b - 1), ``bound_<q>`` and
-        ``agree_<q>`` (NaN and None for an identity one of the runs lacks).
+        ``z_<q>``, ``pct_<q>`` (delta in % of Nu_b - 1), ``bound_<q>``, ``agree_<q>`` and
+        ``status_<q>`` (:func:`status`; NaN and None for an identity one of the runs lacks).
     """
     out = dict(a=a["label"], b=b["label"], kind=kind)
     for q in QOIS:
         if not (np.isfinite(a[f"Nu_{q}"]) and np.isfinite(b[f"Nu_{q}"])):
-            out.update({f"{k}_{q}": np.nan for k in ("delta", "sigma", "z", "pct", "bound")}, **{f"agree_{q}": None})
+            out.update({f"{k}_{q}": np.nan for k in ("delta", "sigma", "z", "pct", "bound")},
+                       **{f"agree_{q}": None, f"status_{q}": None})
             continue
         d = b[f"Nu_{q}"] - a[f"Nu_{q}"]
         s = float(np.hypot(a[f"se_{q}"], b[f"se_{q}"]))
         q1 = b[f"Nu_{q}"] - 1
+        st = status(d, s, tol_pct / 100 * q1)
         out.update({f"delta_{q}": d, f"sigma_{q}": s, f"z_{q}": d / s if s > 0 else np.nan,
                     f"pct_{q}": 100 * d / q1, f"bound_{q}": abs(d) + 2 * s,
-                    f"agree_{q}": bool(abs(d) <= max(2 * s, tol_pct / 100 * q1))})
+                    f"agree_{q}": st == "good", f"status_{q}": st})
     return out
 
 
-def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, list[dict]]:
+def status(d: float, s: float, tol: float) -> str:
+    """Class of a difference against a tolerance.
+
+    Parameters
+    ----------
+    d : float
+        Difference.
+    s : float
+        Its standard error.
+    tol : float
+        Tolerance, in the units of ``d``.
+
+    Returns
+    -------
+    str
+        ``good`` if |d| + 2s <= tol (shown to be within tol), ``bad`` if |d| - 2s > tol
+        (shown to be outside it), else ``likely good`` or ``likely bad`` by |d| <= tol.
+    """
+    if abs(d) + 2 * s <= tol:
+        return "good"
+    if abs(d) - 2 * s > tol:
+        return "bad"
+    return "likely good" if abs(d) <= tol else "likely bad"
+
+
+def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, list[dict], list]:
     """Pair the runs and assign bounds.
 
     Parameters
@@ -188,16 +224,23 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
         or ``inherited from <label>``.
     pairs : list of dict
         Every comparison (:func:`compare`).
+    unused : list of tuple of str
+        ``(label, reason)`` for runs left out of every pair.
     """
     df = df.copy()
     df["B_res"], df["B_dt"], df["B_code"] = np.nan, np.nan, np.nan
     df["B_res_vs"], df["B_dt_vs"], df["B_code_vs"] = "", "", ""
     if "code" not in df:
         df["code"] = "v3"
-    pairs = []
+    pairs, unused = [], []
+    if "converged" not in df:
+        df["converged"] = True
+    for i in df.index[~df["converged"].astype(bool)]:
+        unused.append((df.loc[i, "label"], "not converged (converged_stat false)"))
+    ok = df["converged"].astype(bool)
     # map(str), not astype(str): pandas 3 keeps NaN through astype(str), and groupby drops NaN keys
     key_dt = df["stepper"].map(str) + "|" + df["safety"].map(str) + "|" + df["code"].map(str)
-    for _, g in df.groupby(key_dt, sort=False):
+    for _, g in df[ok].groupby(key_dt[ok], sort=False):
         g = g[np.isfinite(g["grid"])].sort_values("grid")
         if g["grid"].nunique() < 2:
             continue
@@ -211,7 +254,7 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
         coarser = g[g["grid"] < fine["grid"]].iloc[-1]
         p = next(q for q in pairs if q["a"] == coarser["label"] and q["b"] == fine["label"])
         df.loc[fine.name, ["B_res", "B_res_vs"]] = [p["bound_avg_wT"], coarser["label"]]
-    for _, g in df.groupby(["nz", "nx"], sort=False):
+    for _, g in df[ok].groupby(["nz", "nx"], sort=False):
         base = g[g["variant"] == ""]
         if len(g) < 2 or base.empty:
             continue
@@ -236,13 +279,13 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
             if np.isfinite(df.loc[b0.name, "B_res"]) and not np.isfinite(df.loc[i, "B_res"]):
                 df.loc[i, ["B_res", "B_res_vs"]] = [df.loc[b0.name, "B_res"], f"inherited from {b0['label']}"]
     measured = df[df["B_dt_vs"].astype(bool)]
-    for i in df.index[~df["B_dt_vs"].astype(bool)]:
+    for i in df.index[~df["B_dt_vs"].astype(bool) & ok]:
         src = measured[(measured["grid"] <= df.loc[i, "grid"]) & (key_dt[measured.index] == key_dt[i])]
         if len(src):
             k = src["B_dt"].idxmax()
             df.loc[i, ["B_dt", "B_dt_vs"]] = [src.loc[k, "B_dt"], f"inherited from {src.loc[k, 'label']}"]
     df["B_sys"] = df[["B_res", "B_dt"]].sum(axis=1, min_count=1)
-    return df, pairs
+    return df, pairs, unused
 
 
 def _g(v, fmt=".3g") -> str:
@@ -250,12 +293,12 @@ def _g(v, fmt=".3g") -> str:
     return format(v, fmt) if v is not None and np.isfinite(v) else "-"
 
 
-def write_txt(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: float) -> None:
+def write_txt(df: pd.DataFrame, pairs: list[dict], unused: list, path: Path, title: str, tol_pct: float) -> None:
     """Write ``variants.txt``.
 
     Parameters
     ----------
-    df, pairs
+    df, pairs, unused
         Outputs of :func:`analyse`.
     path : pathlib.Path
         File to write.
@@ -274,8 +317,10 @@ def write_txt(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_p
                  f"{_g(r['D_run'], '.2f'):>7}  {r['D_run_at']}")
         if r["mismatch"]:
             L.append(f"    WARNING: {r['mismatch']}")
-    L += ["", f"Pairs: delta = Nu(b) - Nu(a); bound = |delta| + 2 sigma; agree if |delta| <= max(2 sigma, "
-              f"{tol_pct:g}% of Nu-1)"]
+    if unused:
+        L += ["", "Not used (no pairs, no bounds):"] + [f"  {lab}: {why}" for lab, why in unused]
+    L += ["", f"Pairs: delta = Nu(b) - Nu(a); bound = |delta| + 2 sigma; agree (good) if bound <= {tol_pct:g}% of "
+              f"Nu-1, bad if |delta| - 2 sigma > {tol_pct:g}%, else likely good / likely bad"]
     for p in pairs:
         L.append(f"  {p['kind']:<11}{p['a']} -> {p['b']}")
         for q, name in QOIS.items():
@@ -283,9 +328,9 @@ def write_txt(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_p
                 continue
             L.append(f"    {name:<14} delta {p[f'delta_{q}']:+.5f} ({p[f'pct_{q}']:+.3f}% of Nu-1), "
                      f"sigma {p[f'sigma_{q}']:.2g}, z {p[f'z_{q}']:+.1f}, bound {p[f'bound_{q}']:.3g}, "
-                     f"{'agree' if p[f'agree_{q}'] else 'DIFFER'}")
+                     f"{p[f'status_{q}']}")
     if not pairs:
-        L.append("  none: no two runs differ only in resolution, timestepper / safety factor or code version")
+        L.append("  none: no two converged runs differ only in resolution, timestepper / safety factor or code version")
     L += ["", "Systematic bounds per run (Nu units, '-' = not measured; B_sys = B_res + B_dt):"]
     for _, r in df.iterrows():
         pct = 100 * r["B_sys"] / (r["Nu_avg_wT"] - 1)
@@ -332,7 +377,8 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
                 continue
             ax.errorbar(i + (k - 0.5) * 0.24, r[f"Nu_{q}"], yerr=2 * r[f"se_{q}"], fmt=mk, ms=5, capsize=3,
                         ecolor=c, **style.marker_kw(c, filled))
-    ax.set_xticks(x, df["label"], rotation=25, ha="right", fontsize=8)
+    ticks = [lab if ok else f"{lab} (not converged)" for lab, ok in zip(df["label"], df["converged"])]
+    ax.set_xticks(x, ticks, rotation=25, ha="right", fontsize=8)
     ax.set_xlim(-0.6, len(df) - 0.4)
     ax.set_ylabel("Nu")
     ax.set_title("Nu ± 2 SE; shaded: ± B_sys", fontsize=10)
@@ -367,7 +413,7 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
     ax.set_xticks(range(len(pairs)), [f"{p['a']}\n→ {p['b']}" for p in pairs], fontsize=8)
     ax.set_xlim(-0.6, max(len(pairs), 1) - 0.4)
     ax.set_ylabel("Δ(Nu − 1)  [% of Nu − 1]")
-    ax.set_title(f"Pair differences ± 2σ; grey: ±{tol_pct:g}% tolerance", fontsize=10)
+    ax.set_title(f"Pair differences ± 2σ (converged runs only); grey: ±{tol_pct:g}% tolerance", fontsize=10)
     ax.legend([Line2D([], [], color=c, marker="o", ls="") for c in PAIR_COLOURS.values()],
               ["resolution pair", "timestepper / safety pair", "code-version pair (v2 vs v3)"], fontsize=8)
     fig.suptitle(title)
@@ -398,59 +444,20 @@ def run(param_dir, tol_pct: float = TOL_PCT, plots: bool = True) -> dict | None:
     df = load_runs(param_dir)
     if len(df) < 2:
         return None
-    df, pairs = analyse(df, tol_pct)
+    df, pairs, unused = analyse(df, tol_pct)
     out = param_dir / "outputs"
     out.mkdir(exist_ok=True)
     title = "/".join(param_dir.parts[-2:])
-    write_txt(df, pairs, out / "variants.txt", title, tol_pct)
+    write_txt(df, pairs, unused, out / "variants.txt", title, tol_pct)
     if plots:
         plot(df, pairs, out / "variants.pdf", title, tol_pct)
-    keep = ["label", "nz", "nx", "stepper", "safety", "variant", "code", "B_res", "B_res_vs", "B_dt", "B_dt_vs",
+    keep = ["label", "nz", "nx", "stepper", "safety", "variant", "code", "converged", "B_res", "B_res_vs", "B_dt", "B_dt_vs",
             "B_code", "B_code_vs", "B_sys"]
-    rec = dict(tol_pct=tol_pct, runs={r["label"]: {k: (None if isinstance(r[k], float) and not np.isfinite(r[k])
+    rec = dict(tol_pct=tol_pct, unused=[list(u) for u in unused], runs={r["label"]: {k: (None if isinstance(r[k], float) and not np.isfinite(r[k])
                                                        else r[k]) for k in keep}
                                        for _, r in df.iterrows()}, pairs=pairs)
     (out / "variants.json").write_text(json.dumps(rec, indent=1, default=lambda v: v.item()))
     return rec
-
-
-def fill_bounds(df: pd.DataFrame) -> pd.DataFrame:
-    """Systematic bound for every production row: measured, or estimated from the decades.
-
-    A row without a measured ``B_sys`` gets ``B_sys_rel = max over references of
-    B_ref_rel 10^((D_ref - D_run) / 2)``, the references being the production rows with
-    a measured bound, and relative meaning divided by Nu - 1. This scales a measured
-    bound by the "D decades -> 10^(-D/2)" rule of thumb, so it is only as good as that
-    rule; the source is recorded so that figures and tables can tell the two apart.
-
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Results rows with ``Nu``, ``D_run``, ``B_sys`` (NaN if not measured) and
-        ``production``.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Copy with ``Nu_sys`` (bound in Nu units) and ``Nu_sys_source`` (``measured``,
-        ``estimated`` or ``""``).
-    """
-    df = df.copy()
-    df["Nu_sys"] = df.get("B_sys", pd.Series(np.nan, index=df.index))
-    df["Nu_sys_source"] = np.where(np.isfinite(df["Nu_sys"]), "measured", "")
-    if "D_run" not in df:
-        return df
-    prod = df["production"].astype(bool) if "production" in df else pd.Series(True, index=df.index)
-    ref = df[prod & np.isfinite(df["Nu_sys"]) & np.isfinite(df["D_run"])]
-    if ref.empty:
-        return df
-    rel = (ref["Nu_sys"] / (ref["Nu"] - 1)).to_numpy()
-    Dref = ref["D_run"].to_numpy()
-    need = prod & ~np.isfinite(df["Nu_sys"]) & np.isfinite(df["D_run"])
-    for i in df.index[need]:
-        b = np.max(rel * 10 ** ((Dref - df.loc[i, "D_run"]) / 2))
-        df.loc[i, ["Nu_sys", "Nu_sys_source"]] = [b * (df.loc[i, "Nu"] - 1), "estimated"]
-    return df
 
 
 def get_parser() -> argparse.ArgumentParser:

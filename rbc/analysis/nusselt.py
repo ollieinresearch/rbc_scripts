@@ -631,6 +631,36 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
     return res, series
 
 
+def scan_starts(a: float, s: float, m: float, n: int = 40) -> np.ndarray:
+    """Start times of the start-time scan: ``n`` evenly spaced points with ``s`` on the grid.
+
+    At most ``n // 2`` points lie before ``s`` (as many as fit after ``a``, at the same
+    spacing) and the rest run from ``s`` to ``m``. With L points before ``s``, the spacing
+    is d = (m - s)/(n - 1 - L), and they fit after ``a`` when L d <= s - a, that is
+    L <= (n - 1)(s - a)/(m - a); L is the largest such integer, capped at ``n // 2``.
+
+    Parameters
+    ----------
+    a : float
+        Start of the record.
+    s : float
+        Start of the averaging window (on the grid).
+    m : float
+        Last start time.
+    n : int, optional
+        Number of start times.
+
+    Returns
+    -------
+    numpy.ndarray
+    """
+    if m <= s:
+        return np.array([s])
+    L = min(n // 2, int(np.floor((n - 1) * (s - a) / (m - a) + 1e-9)))
+    d = (m - s) / (n - 1 - L)
+    return s + (np.arange(n) - L) * d
+
+
 def t0_scan(t: np.ndarray, y: np.ndarray, t_ref: float, t1: float = np.inf,
             n: int = 40) -> tuple[np.ndarray, ...]:
     """Mean of ``y`` over [t0, t1] as a function of the window start t0, against the mean
@@ -654,7 +684,8 @@ def t0_scan(t: np.ndarray, y: np.ndarray, t_ref: float, t1: float = np.inf,
     t1 : float, optional
         End of every window.
     n : int, optional
-        Number of start times, spread over the first half of the record.
+        Number of start times (:func:`scan_starts`): up to n/2 before ``t_ref`` and the
+        rest from ``t_ref`` to halfway between it and the end of the window.
 
     Returns
     -------
@@ -665,14 +696,14 @@ def t0_scan(t: np.ndarray, y: np.ndarray, t_ref: float, t1: float = np.inf,
     """
     m = t <= t1
     t, y = t[m], y[m]
-    starts = np.linspace(t[0], t[0] + 0.5 * (t[-1] - t[0]), n)
     w = t >= t_ref
     tw, yw = t[w], y[w]
+    ref = tw[0]
+    starts = scan_starts(t[0], ref, ref + 0.5 * (t[-1] - ref), n)
     Tw = tw[-1] - tw[0]
     se_ref = obm_se(tw, yw, n_blocks(Tw, autocorr_time(tw, yw)[0]))
     m_ref = np.array(tmean(tw, yw))
     means = [tmean(t[t >= s], y[t >= s]) for s in starts]
-    ref = tw[0]
     sd = se_ref * np.sqrt(np.abs(starts - ref) / (t[-1] - np.minimum(starts, ref)))
     return starts, np.array(means), m_ref, sd
 

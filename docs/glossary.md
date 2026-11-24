@@ -166,8 +166,8 @@ section test
 
 spectral decades
 D
-  How many decades the energy spectrum drops from its peak to its last modes. With $D$
-  decades, Nu is expected to have about $D/2$ significant figures. A screening
+  How many decades the energy spectrum drops from its peak to its last modes. It locates
+  the truncation but does not measure the error of Nu. A screening
   diagnostic, not a measure of the error. See {doc}`theory/resolution`.
 
 systematic bound

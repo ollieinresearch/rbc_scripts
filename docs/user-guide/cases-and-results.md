@@ -159,7 +159,8 @@ resolution figures, which need columns this file does not have.
 | `dx`, `dy`, `dz`, `dz_wall` | largest grid spacings; first Chebyshev node from the wall |
 | `B_res`, `B_dt`, `B_sys`, `B_res_vs`, `B_dt_vs` | systematic bounds on Nu from resolution and timestep pairs, and the run each came from ({mod}`rbc.analysis.variants`) |
 | `B_code`, `B_code_vs` | difference bound between a v2 run and the v3 run on the same grid, and the other run; reported, not part of `B_sys` |
-| `Nu_sys`, `Nu_sys_source` | systematic bound used for error bars, `measured` or `estimated` from the decades ({ref}`resolution-error-budget`) |
+| `Nu_sys` | systematic bound drawn by `--errorbars all`: `B_sys` where measured, empty elsewhere ({ref}`resolution-error-budget`) |
+| `crit_<measure>`, `crit_margin`, `crit_limit`, `crit_pass` | each resolution measure (`n_delta_u_slope`, `kmax_eta_h`, `kmax_eta_z`) over its bar from the studies, the smallest ratio, which measure, and whether it is at least 1 ({ref}`resolution-criteria`) |
 | `n_jobs`, `t_run`, `iterations`, `dt_mean` | job history: jobs, time simulated, steps, mean timestep |
 | `wall_hours`, `ranks`, `core_hours`, `core_hours_source` | cost; the source says whether it is logged or estimated |
 | `production` | the row used for this point's results |

@@ -13,9 +13,9 @@ exponent is constant there. Usage::
     python -m rbc.plots.exponents --method lines        # one regression per row/column
     python -m rbc.plots.exponents --surface 2           # overlay a quadratic surface fit
     python -m rbc.plots.exponents --q Nu --refs 0.5 0.3333 0.25
-    python -m rbc.plots.exponents --errorbars stat      # statistical bars only (or none)
+    python -m rbc.plots.exponents --errorbars all       # add systematic whiskers (or none)
 
-Error bars: ±1 standard error (capped) and, with ``--errorbars all``, a thin whisker
+Error bars: ±1 standard error (capped; the default) and, with ``--errorbars all``, a thin whisker
 adding the worst-case systematic bound propagated from ``Nu_sys``
 (:mod:`rbc.analysis.exponents`). Means and flatness slopes are quoted as ± stat ± sys.
 

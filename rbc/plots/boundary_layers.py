@@ -3,7 +3,7 @@
 ratio : delta_u/delta_T against Pr, both by the wall-tangent definition, with the
         laminar Prandtl-Blasius asymptotes of Shishkina et al. (2010):
         delta_T/delta_u = 0.588 Pr^-1/2 (Pr << 0.046), 0.982 Pr^-1/3 (Pr >> 0.046);
-        plus the number of Chebyshev nodes inside each layer against Ra.
+        plus the number of Chebyshev nodes inside the viscous layer against Ra.
 grid  : near-wall profiles of chosen runs with every Chebyshev node drawn and the
         two layers shaded, so the reader sees how many nodes resolve each layer.
 
@@ -30,7 +30,7 @@ PR_STAR = 0.046
 
 
 def ratio_fig(df, out, png):
-    """Figure ``bl_ratio``: delta_u/delta_T against Pr, and nodes per layer against Ra.
+    """Figure ``bl_ratio``: delta_u/delta_T against Pr, and nodes in delta_u against Ra.
 
     Parameters
     ----------
@@ -57,12 +57,9 @@ def ratio_fig(df, out, png):
     for lpr, g in df.groupby("log_pr"):
         g = g.sort_values("Ra")
         kw = dict(ms=3.5, lw=0.6, **style.category_kw(lpr, "pr"))
-        a2.plot(g["Ra"], g["n_delta_T"], ls="-", **kw, label=rf"$Pr={style.pow10(lpr)}$")
-        a2.plot(g["Ra"], g["n_delta_u_slope"], ls="--", **dict(kw, **style.marker_kw(kw["color"], filled=False)))
-    a2.set(xscale="log", xlabel=style.SYM["Ra"], ylabel="Chebyshev nodes in layer")
+        a2.plot(g["Ra"], g["n_delta_u_slope"], ls="-", **kw, label=rf"$Pr={style.pow10(lpr)}$")
+    a2.set(xscale="log", xlabel=style.SYM["Ra"], ylabel=r"Chebyshev nodes in $\delta_u$")
     decade_ticks(a2, "x")
-    a2.plot([], [], "k-", label=r"in $\delta_T$")
-    a2.plot([], [], "k--", label=r"in $\delta_u$")
     a2.legend(fontsize=6, ncol=2)
     print(style.save(fig, out / "bl_ratio", png=png))
 

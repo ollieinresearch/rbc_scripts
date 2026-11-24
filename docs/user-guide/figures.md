@@ -20,19 +20,21 @@ Every figure takes `--results`, which may also be a simple three-column file
 Figures of Nu and of exponents (scaling, fixed, Pr decay, reduced, exponents, and
 `rbc.plots.all`) take `--errorbars`:
 
-`all` (default)
-: a capped bar of ±1 standard error and a thin whisker out to ±(standard error +
-  systematic bound), the bound being `Nu_sys` ({ref}`resolution-error-budget`); fitted
-  slopes and means are quoted as $m \pm \text{stat} \pm \text{sys}$, and the CSVs have
-  `*_sys` columns.
-`stat`
-: the statistical bar only.
+`stat` (default)
+: a capped bar of ±1 standard error.
+`all`
+: also a thin whisker out to ±(standard error + systematic bound), the bound being
+  `Nu_sys`, measured from resolution and timestep pairs ({ref}`resolution-error-budget`);
+  fitted slopes and means are quoted as $m \pm \text{stat} \pm \text{sys}$, and the CSVs
+  have `*_sys` columns.
 `none`
 : no bars, and no ± in the legends.
 
 The systematic part of an exponent is a worst-case bound, so it is usually much larger than
 the statistical one, especially for two-point secants over short steps. It is drawn only
-where every point used has a bound.
+where every point used has a measured bound; nothing is estimated. The systematic error of
+the other points is covered by the resolution criteria, whose exponent worst case is
+printed in `criteria.txt` ({ref}`resolution-criteria`).
 
 Figures are made at the size they will be printed, for inclusion at 100% in LaTeX: widths
 are fractions of `rbc.style.TEXTWIDTH_IN`, the one number to match to the journal's text
@@ -244,7 +246,7 @@ local exponents stop meaning much. Method and interpretation:
 {mod}`rbc.plots.boundary_layers` ({ref}`example <sphx_glr_gallery_auto_examples_plot_boundary_layers.py>`)
 
 `ratio`: $\delta_u/\delta_T$ against Pr with the Prandtl–Blasius asymptotes, and the
-number of Chebyshev nodes inside each layer. `grid --points "5 0" "8 -3"`: near-wall
+number of Chebyshev nodes inside the viscous layer. `grid --points "5 0" "8 -3"`: near-wall
 profiles with every node drawn (needs the runs' `profiles.npz`).
 
 ## Resolution (figure H)

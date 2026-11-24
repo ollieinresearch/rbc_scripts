@@ -120,8 +120,14 @@ module is run alone): the per-direction decades and their errors, the
 scale tests, grid spacings, node counts and the run's configuration.
 
 `<Ra>/<Pr>/outputs/variants.json` (and `variants.txt`, `variants.pdf`), from
-{func}`rbc.analysis.variants.run`: per run `B_res`, `B_dt`, `B_code` (v2 against v3 on the
-same grid; not part of `B_sys`), `B_sys` and where each came from; every pair compared.
+{func}`rbc.analysis.variants.run`: per run `converged`, `B_res`, `B_dt`, `B_code` (v2
+against v3 on the same grid; not part of `B_sys`), `B_sys` and where each came from; every
+pair compared, with its `status`; `unused`, the runs left out and why.
+
+`criteria.json` and `criteria.txt` next to `results.csv`, from
+{func}`rbc.analysis.criteria.run`: the tolerance, every study with its runs, verified run,
+values and flag, the bar of each measure and the study that sets it, `r_max_pct` and the
+worst-case exponent biases; the text adds the margin of every production run.
 
 Other figures: `cumulative_spectra_velocity.pdf`, `cumulative_spectra_temperature.pdf`,
 `decades_timeseries.pdf`; in the parameter folder, `outputs/spectra_compare.pdf`; renders

@@ -86,5 +86,6 @@ $N_{\text{v}} \gtrsim 0.31\,Ra^{0.15}$, with other prefactors at other Pr. Those
 derived for finite-volume grids, where each node is local. Here only $z$ is local: $x$ and
 $y$ are Fourier, and a Fourier mode spans the whole box, so a node count in a layer says
 nothing about horizontal resolution (that is the x and y spectra and $\Delta x/\eta$).
-The counts are therefore reported, not tested; the decisive test is comparing resolutions
-({doc}`resolution`).
+The thermal-layer counts are therefore reported only. The viscous-layer count
+`n_delta_u_slope` is tested, against a bar set by the resolution studies rather than by
+these fits ({ref}`resolution-criteria`).

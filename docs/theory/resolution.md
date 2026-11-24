@@ -48,17 +48,28 @@ conservative number, since the time average of the tail is dominated by the mome
 the small scales are most energetic. `Dmin_*` is the smallest value of any single write,
 which shows whether a shortfall is steady or comes in bursts.
 
-### D decades, D/2 significant figures
+### What D says about the error of Nu
 
 Energy is the square of amplitude, so $D$ decades of energy is $D/2$ decades of amplitude.
-The truncation error of a quantity that depends on the field is of the order of the
-neglected amplitude relative to the largest, $10^{-D/2}$, so Nu has about $D/2$
-significant figures. This rule of thumb came from Keaton Burns (Dedalus).
+That much is right, and it is the size of the neglected part of a field relative to its
+largest mode. It is not the error of Nu, for two reasons.
 
-It is an estimate, not a bound: Nu is an integral dominated by the large scales and the
-boundary layers, and often converges faster than the rule suggests. The resolution study
-checks it directly: {mod}`rbc.plots.resolution` `decades` plots the actual Nu error of each
-run against its $D$ with the line $10^{-D/2}$.
+**For a given field, ⟨wT⟩ is quadratic.** Split each field into the kept modes and the
+neglected tail, $w = w_K + w'$, $T = T_K + T'$. The modes are orthogonal, so
+$\langle wT\rangle = \langle w_KT_K\rangle + \langle w'T'\rangle$: the cross terms vanish,
+and dropping the tail changes the average by the product of two tails, an energy rather
+than an amplitude. Relative to the whole, that is of order $10^{-D}$, not $10^{-D/2}$.
+(The "D/2 significant figures" rule of thumb applies the amplitude estimate to Nu, which
+is the wrong power.)
+
+**Neither is the real error.** Both estimates assume the kept modes are those of the true
+solution. They are not: the truncated equations are a different dynamical system, and
+their kept modes differ from the true ones by an amount set by how the missing scales
+would have acted on them, not by the size of the tail. That dynamical error is what a
+resolution study measures, and it can be much larger than $10^{-D}$. Decades say where
+the truncation is; only comparing resolutions says what it costs. {mod}`rbc.plots.resolution`
+`decades` plots the measured Nu error of each run against its $D$ for that reason, with
+no rule drawn.
 
 ## Screening, not a pass mark
 
@@ -66,8 +77,7 @@ Decades are a **screening** diagnostic: they say where truncation is most likely
 matter and which direction limits a run, but they do not measure the error in Nu. Only
 comparing runs that differ in resolution (or timestep) does that, and that comparison is
 what the error bars on Nu are built from ({ref}`resolution-error-budget`). A run at 3.95
-decades is not meaningfully worse than one at 4.00: by the rule of thumb the difference
-is $10^{-1.975}$ against $10^{-2}$, 1.06% against 1.00%.
+decades is not meaningfully worse than one at 4.00.
 
 {mod}`rbc.analysis.resolution` runs the screening tests of one run and writes
 `outputs/resolution.json`; the text and figures are part of the run's
@@ -88,6 +98,8 @@ Derivative-weighted decades `Dk2`
   sums of squared derivatives, whose truncation follows $k^2E$ rather than $E$; this is
   why those identities converge after $\langle wT\rangle$. Exact in $x$ and $y$; a proxy in
   $z$ (with $\zeta=\cos\theta$, $n^2E(n)$ is the spectrum of $\sin\theta\,\partial_\zeta f$).
+  Reported, not tested: it is computed from the same spectra as $D$, so it says nothing
+  about the dynamical error that $D$ does not.
 
 Dissipation scales
 : $\eta = (Pr^2/(Ra(Nu-1)))^{1/4}$ from the exact global dissipation, and the thermal
@@ -95,16 +107,17 @@ Dissipation scales
   largest spacing in each direction: $L/N$ horizontally, the mid-plane spacing of the
   Gauss–Chebyshev grid ($\approx \pi H/(2N_z)$) vertically. $k_\text{max}\eta = \pi\eta/\Delta
   \ge 1$ is the criterion of Grötzbach (1983), $\ge 1.5$ the stricter spectral-DNS one.
-  These are volume averages; the local scale in plumes and boundary layers is smaller,
-  which is why the spectra, not $\eta$, are the primary test.
+  These are volume averages; the local scale in plumes and boundary layers is smaller.
+  Rather than a fixed threshold, the bars on $k_\text{max}\eta$ (horizontal and vertical)
+  come from the resolution studies ({ref}`resolution-criteria`).
 
 Boundary-layer nodes (vertical only)
 : The number of Chebyshev nodes inside the thermal and viscous layers. This says
   nothing about the horizontal directions: they are Fourier, with uniform spacing, and a
   Fourier mode is global, so there is no "node inside the layer" to count. Horizontal
-  resolution is judged from the x and y spectra and $\Delta x/\eta$. Even vertically,
-  the decades of the mean-profile spectrum test the layer more directly than a node count,
-  so the counts are reported, not tested.
+  resolution is judged from the x and y spectra and $\Delta x/\eta$. The count in the
+  viscous layer (`n_delta_u_slope`) is one of the measures with a bar set by the
+  resolution studies ({ref}`resolution-criteria`); the thermal-layer count is reported only.
 
 Exact identities
 : The spread between Nu from $\langle wT\rangle$ and from $\langle|\nabla T|^2\rangle$. In a
@@ -152,8 +165,9 @@ At selected points (`res_check` in `cases.csv`, stars on the parameter map) the 
 is run at several $N_z$. {mod}`rbc.plots.resolution`:
 
 `study`
-: Nu from each identity relative to the finest run, and the decades, against $N_z$. Nu
-  from $\langle wT\rangle$ usually converges first; the vorticity identity last.
+: Nu from each identity relative to the finest converged run (`converged_stat`; runs that
+  are not converged are drawn hollow), and the decades, against $N_z$. Nu from
+  $\langle wT\rangle$ usually converges first; the vorticity identity last.
 
 `decades`
 : Spectra of the runs nearest 4, 5 and 6 decades, and the Nu error against $D$. It also
@@ -169,6 +183,43 @@ coefficients of a smooth periodic field behave the same way. The fit therefore
 extrapolates to the resolution needed for a target, as long as the runs are already in
 this exponential regime.
 ```
+
+(resolution-criteria)=
+### From the studies to every run
+
+The studies verify resolution at a few points; {mod}`rbc.analysis.criteria` carries the
+result to the rest. It is run by {mod}`rbc.collect` and writes `criteria.txt` and
+`criteria.json` next to `results.csv`.
+
+1. **A study** is any point with two or more converged baseline runs at different
+   resolutions. Each coarser converged run is compared with the finest one, on Nu from
+   $\langle wT\rangle$, by the equivalence test of {ref}`resolution-error-budget`.
+2. **The verified run** of a study is the coarsest run that, together with every
+   converged run between it and the finest, is `good` (shown to be within the tolerance).
+3. **Its measures** are taken: nodes in the viscous layer (`n_delta_u_slope`), and
+   $k_\text{max}\eta$ horizontally (the smaller of x and y) and vertically. Each comes from
+   a physical argument whose definition carries the Ra and Pr dependence, which is what
+   lets it transfer between points. Decades are not used: they locate the truncation but
+   do not measure its cost (above).
+4. **The bar** of each measure is its largest value over the studies, and
+   `criteria.txt` names the study that sets it. Each run gets `crit_<measure>` (its value
+   over the bar), `crit_margin` (the smallest), `crit_limit` and `crit_pass`.
+
+The strictest value is used, not that of the nearest study, because (Ra, Pr) has no
+meaningful distance; and not the loosest, which would assume the measure captures
+everything that changes between points. Being at least as resolved as every verified run
+assumes only that the measures do not get easier to satisfy elsewhere.
+
+Two cases are flagged. **All agree**: every coarser run is `good` or `likely good`, so the
+coarsest run tried still agrees and the study's bar may be stricter than needed (a coarser
+run would show where it fails). **None agree**: every coarser run is `likely bad` or `bad`,
+so the finest run is unverified and its values are only a lower bound on what is needed.
+Without a verified run a study uses the finest run's values, marked unverified.
+
+Nu decides which runs count as verified, but the bars are on resolution measures, because
+an under-resolved run can still give a converged-looking Nu
+([Kooij et al. 2018](https://arxiv.org/abs/1802.09054) find this for deliberately
+under-resolved Nek5000 runs).
 
 (resolution-error-budget)=
 ## Error bars on Nu
@@ -189,8 +240,29 @@ $$
 B = |\delta| + 2\sigma_\delta,
 $$
 
-and $B$ is a 95% upper bound on the bias of the coarser run. A pair agrees when
-$|\delta| \le \max(2\sigma_\delta,\ 0.5\%\,(Nu-1))$ (`--tol`).
+and $B$ is a 95% upper bound on the bias of the coarser run. Only runs that pass
+`converged_stat` are paired; the others are listed as not used.
+
+A pair **agrees** (`good`) when $B \le \varepsilon\,(Nu - 1)$, with $\varepsilon = 1\%$ by
+default (`--tol`): the confidence interval of $\delta$ lies inside $\pm\varepsilon$. This is
+an equivalence test, the two one-sided tests of Schuirmann (1987). "$|\delta| \le
+2\sigma_\delta$" instead tests whether a difference can be detected; a short, noisy pair
+passes it whatever the bias, so it rewards noise. "$|\delta| \le \varepsilon$" alone ignores
+the noise. The equivalence test asks for what is wanted: evidence that the bias is small.
+A pair is `bad` when $|\delta| - 2\sigma_\delta > \varepsilon$ (shown to differ), and
+otherwise `likely good` or `likely bad` by the point estimate.
+
+The tolerance follows from the exponents. A relative bias of at most $\varepsilon$ at each end
+of a secant over $h$ decades moves it by at most $2\varepsilon/(h\ln10)$
+({ref}`resolution-exponent-bias`): 0.0087 along a slice and 0.017 for a Pr secant at
+$\varepsilon = 1\%$, about a fifth of the effects being measured (0.05 in slice exponents,
+0.1 per decade in α; {doc}`convergence`). It is also the usual convention: grid refinement
+is commonly judged sufficient when Nu changes by less than 1%.
+
+The test sets a floor on how well a pair must be averaged: at $\delta = 0$ it needs
+$2\sqrt2\,SE \le \varepsilon$, so $SE \lesssim 0.35\%$ of $Nu - 1$ for both runs. Runs at the
+limit of `converged_stat` (0.5%) cannot be shown to agree at 1%; a study pair that comes out
+`likely good` needs longer averaging, not a looser tolerance.
 
 Resolution pairs
 : Runs with the same timestepper and safety factor. Each is compared with the finest
@@ -209,11 +281,11 @@ The bounds add linearly, $B_\text{sys} = B_\text{res} + B_{dt}$, because they ar
 not independent random errors. Note the floor: when two runs agree, $B$ is still about
 $2\sqrt2\,SE$, so a tight systematic bound needs both runs averaged long enough.
 
-Points without any comparison get an **estimated** bound ({func}`rbc.analysis.variants.fill_bounds`):
-the largest measured relative bound, scaled by $10^{(D_\text{ref}-D_\text{run})/2}$. This
-leans on the rule of thumb above, so `Nu_sys_source` in `results.csv` records whether
-each bound was `measured` or `estimated`.
+Points without a comparison have no bound: `Nu_sys` is `B_sys` where measured and
+empty elsewhere. Nothing is estimated; the resolution of those points rests on the
+criteria ({ref}`resolution-criteria`).
 
+(resolution-exponent-bias)=
 ### Propagation to exponents
 
 Every exponent estimate (two-point secants, cell centres, row fits, surface fits, slopes
@@ -228,9 +300,14 @@ whatever the signs and correlations of the biases. That is the systematic error 
 exponents ({mod}`rbc.analysis.exponents`). It is a worst case: biases of one sign at every
 point leave a slope unchanged, and the bound assumes the opposite. For a two-point secant
 over $h$ decades between points with relative bound $r = B/Q$ it is $2r/(h\ln 10)$: with
-$r = 1\%$ and $h = 1/2$, 0.017. Short steps make large systematic bars. Figures draw the statistical error
-as a capped bar and add the systematic bound as a thin whisker; `--errorbars stat` or
-`none` turns the whiskers or all bars off ({doc}`../user-guide/figures`).
+$r = 1\%$ and $h = 1/2$, 0.017. Short steps make large systematic bars.
+
+`criteria.txt` prints `r_max`, the largest bound of a study's verified run, and the two
+worst cases from it: $0.87\,r_\text{max}$ along a slice and $1.74\,r_\text{max}$ for a Pr
+secant. This is the systematic error a run that passes the criteria is assumed not to
+exceed. It is printed, not drawn: figures show the statistical bar by default, and
+`--errorbars all` adds whiskers only where a bound was measured
+({doc}`../user-guide/figures`).
 
 ### What not to do about a small shortfall
 
@@ -250,6 +327,8 @@ matter.
   convergence statistics;
 - `<Ra>/<Pr>/outputs/variants.txt`, `variants.pdf`: every run of one point compared, with
   the bounds;
+- `criteria.txt` (next to `results.csv`): the studies, the bars, `r_max`, and the margin of
+  every production run;
 - `<Ra>/<Pr>/outputs/spectra_compare.pdf`: every resolution of one point overlaid. The
   curves should lie on top of each other at low mode numbers and peel off one by one at
   their cutoffs; if they disagree at low mode numbers, those modes are under-resolved in the

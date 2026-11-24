@@ -1,14 +1,16 @@
 """Resolution studies (figure H). Every (Ra, Pr) with at least 3 resolutions in results.csv.
 
 ``study``
-    per point, Nu from the three exact formulas relative to the finest run's <wT> value,
-    and the spectral decades D, against N_z.
+    per point, Nu from the three exact formulas relative to the <wT> value of the finest
+    converged run (``converged_stat``; hollow markers: runs that are not converged), and
+    the spectral decades D, against N_z.
 ``decades``
     at one point, the runs whose D is nearest each target (default 4, 5, 6): (a) their
-    time-averaged spectra, (b) the relative Nu error against D for all runs, with the rule
-    "D decades -> D/2 significant figures" drawn as 10^(-D/2). Also prints the N_z needed
-    for each target from a linear fit D(N_z), which holds for exponential (spectral)
-    convergence.
+    time-averaged spectra, (b) the relative Nu error against D for all runs, against the
+    finest converged run. Also prints the N_z needed for each target from a linear fit
+    D(N_z), which holds for exponential (spectral) convergence.
+
+Points without a converged run are left out, with a message.
 
 D of a run = smallest of D[<E>] over {velocity, temperature} x {Chebyshev n_z,
 horizontal k}. Usage::
@@ -26,6 +28,7 @@ import numpy as np
 
 from rbc import cases as rc
 from rbc import style
+from rbc.analysis.criteria import _converged
 from rbc.spectra import compare
 
 QOI = [("Nu", "o", r"$\langle wT\rangle$"), ("Nu_gradT", "D", r"$\langle|\nabla T|^2\rangle$"),
@@ -46,7 +49,8 @@ def studies(df, min_runs=3):
     Returns
     -------
     dict
-        (log_ra, log_pr) -> rows sorted by N_z. ``D_run`` is the one of
+        (log_ra, log_pr) -> rows sorted by N_z, with ``conv`` (:func:`rbc.analysis.criteria._converged`)
+        and at least one converged run. ``D_run`` is the one of
         :mod:`rbc.analysis.resolution` (smallest of the x, y and z marginals) where the
         results have it, else the smallest of :data:`D_COLS`. Timestepper and
         safety-factor variants are left out (:mod:`rbc.analysis.variants` compares them).
@@ -56,11 +60,31 @@ def studies(df, min_runs=3):
         df = df[df["variant"].fillna("").astype(str) == ""]
     fallback = df[[c for c in D_COLS if c in df]].min(axis=1)
     df["D_run"] = df["D_run"].fillna(fallback) if "D_run" in df else fallback
+    df["conv"] = df.apply(_converged, axis=1) if len(df) else []
     out = {}
     for key, g in df.groupby(["log_ra", "log_pr"]):
-        if g["nz"].nunique() >= min_runs:
-            out[key] = g.sort_values("nz")
+        if g["nz"].nunique() < min_runs:
+            continue
+        if not g["conv"].any():
+            print(f"Ra=1e{key[0]:g}, Pr=1e{key[1]:g}: no converged run to compare with, left out")
+            continue
+        out[key] = g.sort_values("nz")
     return out
+
+
+def reference(g):
+    """The finest converged run of a study.
+
+    Parameters
+    ----------
+    g : pandas.DataFrame
+        Runs of one point, sorted by N_z (an entry of :func:`studies`).
+
+    Returns
+    -------
+    pandas.Series
+    """
+    return g[g["conv"]].iloc[-1]
 
 
 def study_fig(st, out, png):
@@ -79,12 +103,15 @@ def study_fig(st, out, png):
     fig, axes = plt.subplots(2, n, figsize=style.figsize(1.0, 0.62 if n > 1 else 1.2), squeeze=False,
                              sharex="col")
     for j, ((lra, lpr), g) in enumerate(st.items()):
-        ref = g.iloc[-1]["Nu"]
+        ref = reference(g)["Nu"]
         ax = axes[0, j]
         ax.axhline(0, color="0.5", lw=0.6, ls="--")
         for col, mk, lab in QOI:
-            ax.plot(g["nz"], 100 * (g[col] / ref - 1), marker=mk, ls="-", lw=0.7,
-                    mfc="none" if mk == "D" else None, ms=4, label=lab)
+            y = 100 * (g[col] / ref - 1)
+            ln, = ax.plot(g["nz"], y, marker=mk, ls="-", lw=0.7, mfc="none" if mk == "D" else None, ms=4, label=lab)
+            if (~g["conv"]).any():
+                ax.plot(g["nz"][~g["conv"]], y[~g["conv"]], ls="none", marker=mk, ms=4, color=ln.get_color(),
+                        mfc="white")
         ax.set_title(rf"$Ra={style.pow10(lra)}$, $Pr={style.pow10(lpr)}$", fontsize=8)
         ax2 = axes[1, j]
         for c, ls in zip(D_COLS, ["-", "--", "-", "--"]):
@@ -125,7 +152,7 @@ def decades_fig(g, targets, out, png, lra, lpr):
         log10 Ra and log10 Pr of the point.
     """
     D, nz = g["D_run"].values, g["nz"].values
-    ref = g.iloc[-1]
+    ref = reference(g)
     m, b = np.polyfit(nz, D, 1)
     print(f"Ra=1e{lra:g}, Pr=1e{lpr:g}: D ≈ {m:.4f} N_z {b:+.3f}")
     for t in targets:
@@ -154,13 +181,11 @@ def decades_fig(g, targets, out, png, lra, lpr):
     a1.set(xlabel=r"Chebyshev degree $n_z$", ylabel=r"$E_u(n_z)$")
     a1.legend(fontsize=6.5)
 
-    others = g.iloc[:-1]
+    others = g[g["label"] != ref["label"]]
     for col, mk, lab in QOI:
         err = np.abs(others[col] / ref["Nu"] - 1)
         a2.semilogy(others["D_run"], err.clip(lower=1e-12), marker=mk, ls="none", ms=4,
                     mfc="none" if mk == "D" else None, label=lab)
-    dd = np.linspace(min(D.min(), min(targets)) - 0.3, max(D.max(), max(targets)) + 0.3, 50)
-    a2.semilogy(dd, 10 ** (-dd / 2), "k--", lw=0.8, label=r"$10^{-D/2}$")
     for i in pick:
         a2.axvline(D[i], color="0.8", lw=0.6, zorder=0)
     a2.set(xlabel=r"decades $D$", ylabel=r"$|Nu-Nu_{\rm ref}|/Nu_{\rm ref}$")
