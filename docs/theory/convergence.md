@@ -36,14 +36,23 @@ negligible, which leaves $2\sigma^2\tau_\text{int}/T$.
 Two estimates of the standard error are computed. **Batch means is the one every test
 uses**; the autocorrelation estimate sets the block length and is reported for comparison.
 
-**Batch means** (`Nu_se`, `se` in `nusselt.json`). Cut the window into $n$ equal blocks of
+**Batch means** (`se_nbm` in `nusselt.json`). Cut the window into $n$ equal blocks of
 length $L = T/n$ and take the standard deviation of the block means divided by $\sqrt n$.
 If $L \gg \tau_\text{int}$ the block means are nearly independent, each with variance
 $S(0)/L$, where $S(0) = 2\tau_\text{int}\sigma^2$ is the spectral density at zero
 frequency, so this estimates $\sqrt{S(0)/T}$, the standard error of the whole mean. The
 blocks are made at least $10\,\tau_\text{int}$ long, with between 10 and 20 of them
 (`BLOCK_TAU`, `N_BLOCKS_MIN`, `N_BLOCKS_MAX`); the estimate is then itself uncertain by
-$1/\sqrt{2(n-1)}$, 16% with 20 blocks and 24% with 10, which `integrity.txt` prints.
+$1/\sqrt{2(n-1)}$, 16% with 20 blocks and 24% with 10.
+
+**Overlapping batch means** (`Nu_se`, `se`; the one used). The same block length, but a
+block starts at every sample instead of every $L$: with $\bar Y_a$ the mean of the block
+starting at $a$ and $\bar Y$ the window mean,
+$\text{se}^2 = \operatorname{mean}_a(\bar Y_a - \bar Y)^2/(n - 1)$
+([Meketon and Schmeiser 1984](#refs-convergence)). It has the same leading bias as batch
+means and, for many blocks, $2/3$ of the variance of $\text{se}^2$, so it is uncertain by
+about $1/\sqrt{3(n-1)}$: 13% with 20 block lengths and 19% with 10, which `integrity.txt`
+prints. The ordinary value is printed beside it.
 
 **Autocorrelation** (`Nu_se_tau`). Estimate $\rho$ from the series and sum it up to the
 smallest window $W$ with $W \ge 5\,\tau_\text{int}(W)$, the automatic windowing of
@@ -55,6 +64,53 @@ standard error to three digits.
 
 The same reasoning for turbulence statistics is set out in detail by
 [Oliver et al. (2014)](#refs-convergence).
+
+```{dropdown} Bias of batch means for any autocorrelation, and why a slow mode matters
+:class-container: derivation
+
+Define, besides $\tau_\text{int}$, the centroid of the autocorrelation function,
+$\tau_1 = \int_0^\infty s\,\rho(s)\,ds\,/\,\tau_\text{int}$: how far out the
+correlation sits on average. If $\rho$ is negligible beyond one block length $L$,
+
+$$
+\operatorname{Var}(\bar x_L) = \frac{\sigma^2}{L}\int_{-L}^{L}\Big(1 - \frac{|s|}{L}\Big)\rho(s)\,ds
+= \frac{2\tau_\text{int}\sigma^2}{L}\Big(1 - \frac{\tau_1}{L}\Big),
+$$
+
+so batch means underestimates $\text{se}^2$ by the fraction $\tau_1/L$. Neighbouring block
+means have covariance $\frac{\sigma^2}{L^2}\int_0^{2L}\min(s, 2L - s)\rho(s)\,ds \approx
+\sigma^2\tau_\text{int}\tau_1/L^2$, so their correlation is
+$r_1 \approx \tau_1/(2L)$, and the variance of the whole mean is the batch-means value times
+$1 + 2r_1$. None of this assumes a shape for $\rho$. For an exponential,
+$\tau_1 = \tau_\text{int}$ and blocks of $10\,\tau_\text{int}$ give an SE 5% low. A slow
+mode raises $\tau_1$ much more than $\tau_\text{int}$: with 10% of the variance in a mode
+10 times slower, $\tau_1 = 3\tau_\text{int}$, and the same blocks give an SE about 16% low.
+
+Synthetic tests (sums of Ornstein–Uhlenbeck processes, 300–400 realizations, block count
+chosen by the code as for a run):
+
+| signal | SE from batch means / true |
+|---|---|
+| one mode, $T = 200\,\tau$ | 0.95 |
+| 10% of variance 10× slower, $T = 200\,\tau_\text{int}$ | 0.85 |
+| 30% of variance 20× slower, $T = 90\,\tau_\text{int}$ | 0.79 |
+| 50% of variance 30× slower, $T = 26\,\tau_\text{int}$ | 0.64 |
+
+`block_r1` cannot catch this. With $n$ blocks it scatters by about $1/\sqrt n$ (0.21 to
+0.27 here), and in all four cases a test at $2/\sqrt n$ fired in under 5% of realizations,
+on the ones whose SE happened to be closest to right; correcting by $\sqrt{1 + 2r_1}$ only
+when it fired overcorrected those. Correcting always (by $\sqrt{1 + 2\max(r_1, 0)}$)
+cut the bias by a third to a half but added about as much noise, with no consistent gain in
+mean-square error. So `block_r1`
+is printed, not tested. The remedies for a slow mode are a longer run, which lengthens the
+blocks, and the section and trend tests, which see it directly.
+
+Overlapping batch means on the same signals: at a fixed block count, the scatter of the SE
+fell from 0.24 to 0.19 (10 blocks) and from 0.17 to 0.14 (20), as the formula says; with the
+block count set from the estimated $\tau_\text{int}$, which itself varies between
+realizations, the gain was smaller (0.19 to 0.18 at 20), and 0.17 to 0.13 with a derivative
+term as in $\langle wT\rangle$. Its mean was within 1–2% of batch means in every case.
+```
 
 (blocking-plot)=
 ### Checking the blocks
@@ -70,11 +126,13 @@ length used should sit on it. A curve still rising at the longest blocks means t
 a timescale comparable to the window: run longer. The error bars, $1/\sqrt{2(n-1)}$ of each
 estimate, show why the plateau gets noisy at long blocks (few of them).
 
-**Block means.** The series is drawn cut into the blocks actually used, with each block's
-mean and the ±SE band. `block_r1` is the correlation between neighbouring block means:
-for independent blocks it scatters about 0 with standard deviation about $1/\sqrt n$, so
-values well above $2/\sqrt n$ mean the standard error is too small. It is reported, not
-tested.
+**Block means.** The series is drawn cut into the (non-overlapping) blocks, with each
+block's mean and the ±SE band. `block_r1` is the correlation between neighbouring block
+means: for independent blocks it scatters about 0 with standard deviation about
+$1/\sqrt n$. A value well above $2/\sqrt n$ means the standard error is too small, but
+the converse fails: with 10 to 20 blocks, a value near 0 does not show the blocks are long
+enough (see the dropdown above). It is reported, not tested. For $\langle wT\rangle$ the
+derivative term pushes it negative, since neighbouring blocks share an end value of $K$.
 
 (why-batch-means)=
 ### Why not the autocorrelation estimate
@@ -210,8 +268,8 @@ separate ideas.
 
 *Varying the start time* tests for the transient: if dropping more of the beginning
 changes the mean by more than its standard error, the transient is not over. This is
-drawn in `integrity.pdf` (mean over $[t_0, t_1]$ against $t_0$, with a $\pm2$ standard-error
-band), and it is the visual counterpart of the MSER rule below.
+drawn in `integrity.pdf` (the start-time scan below), and it is the visual counterpart of
+the MSER rule.
 
 *A small change over the last 100 units* is weaker than it looks. Adding a stretch
 $\Delta T$ to a window $T$ moves the running mean by
@@ -227,12 +285,12 @@ idea and fixes the scale.
 
 | Test | Requirement | Purpose |
 |---|---|---|
-| precision | batch-means standard error ≤ 0.5% of $Nu - 1$ | precise enough for the exponents (table above) |
+| precision | overlapping batch-means standard error ≤ 0.5% of $Nu - 1$ | precise enough for the exponents (table above) |
 | record length | $n_\text{eff} \ge 50$, i.e. $T \ge 100\,\tau_\text{int}$ | at least 10 blocks of $10\,\tau_\text{int}$, so the standard error is itself trustworthy |
 | sections | the thirds agree within their errors: $p \ge 0.01$ in a $\chi^2$ test | no step change within the window |
 | trend | linear trend of the block means below 3 standard errors | no slow drift |
 
-All four use the batch-means standard error. The thresholds are in
+All four use the overlapping batch-means standard error. The thresholds are in
 `rbc.analysis.nusselt.CRITERIA`. The plate imbalance $\overline{Nu_\text{bot} -
 Nu_\text{top}}$ is not part of the rule (David saw no need to check plate fluxes), and
 its computation is currently switched off in {func}`rbc.analysis.nusselt.compute`.
@@ -276,8 +334,21 @@ axis as the whole run's Nu, with its minimum marked: a clear, single minimum aft
 transient is reassuring; a flat or ragged curve means the choice of start is not
 well determined. The integrity verdict says CHECK if the window starts before `t0_mser`.
 
-**Start-time scan.** The mean against the window start, in `integrity.pdf`; it should be
-flat within its band from the chosen start on.
+**Start-time scan.** The mean over $[t_0, t_1]$ against $t_0$, in `integrity.pdf`, compared
+with the mean over the window actually used, $[t_\text{ref}, t_1]$. The windows are nested,
+so their errors are correlated and partly cancel in the difference. For
+$t_0 > t_\text{ref}$, $\bar x(t_0) - \bar x(t_\text{ref}) = \frac{a}{a+b}(\bar x_\text{late}
+- \bar x_\text{mid})$ with $a = t_0 - t_\text{ref}$, $b = t_1 - t_0$ and the two stretches
+nearly independent, which has standard deviation
+$\text{se}\sqrt{(t_0 - t_\text{ref})/(t_1 - t_\text{ref})}$ when written with the standard
+error se of the window mean; for $t_0 < t_\text{ref}$ the same algebra gives
+$\text{se}\sqrt{(t_\text{ref} - t_0)/(t_1 - t_0)}$. The band is $\pm2$ of these: zero at the
+window start and widening away from it. Right of the window start the curve should stay
+inside it; a transient before the start takes the curve outside it on the left. Since
+neighbouring points share most of their data, a short excursion is normal: on steady
+synthetic signals a quarter to a third of scans touched the edge somewhere. Look for a systematic
+departure. (Earlier versions drew $\pm2\,\text{se}\sqrt{T/(t_1 - t_0)}$ around each point,
+which ignores the shared data and was up to four times too wide near the start.)
 
 **Plate balance.** While the mean temperature is still adjusting, the bottom and top plates
 carry different fluxes ({doc}`nusselt`). The code for it is in
@@ -313,6 +384,8 @@ free-fall times, which is a useful planning figure for how long to ask for.
   algorithms, in *Functional Integration*, NATO ASI Series B 361, Springer.
 - K. P. White (1997), An effective truncation heuristic for bias reduction in simulation
   output, *Simulation* 69(6), 323–334.
+- M. S. Meketon and B. Schmeiser (1984), Overlapping batch means: something for nothing?,
+  *Proceedings of the 1984 Winter Simulation Conference*.
 - H. Flyvbjerg and H. G. Petersen (1989), Error estimates on averages of correlated data,
   *Journal of Chemical Physics* 91, 461–466.
 - T. A. Oliver, N. Malaya, R. Ulerich and R. D. Moser (2014), Estimating uncertainties in

@@ -21,7 +21,7 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
 `python -m rbc.analysis.report RUN`).
 
 `observables.txt`, `observables.pdf`: **the numbers**
-: Nu from the three identities with batch-means standard errors (the vorticity one is
+: Nu from the three identities with overlapping batch-means standard errors (the vorticity one is
   reported only: it is a resolution diagnostic), Re and Pe = Re Pr, and the boundary
   layers: $\delta_T$, $\delta_u$ (peak and slope definitions), the peak velocity
   $U_\text{peak}$ and wall shear rate $S_w$, $Re_s = U_\text{peak}^2 (Ra/Pr)^{1/2} / S_w$
@@ -32,8 +32,8 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
 
 `integrity.txt`, `integrity.pdf`: **whether to trust them**
 : The first line is the verdict: `OK`, or `CHECK:` followed by the rules that failed.
-  The verdict uses the convergence rule on ⟨wT⟩ and ⟨|∇T|²⟩ (thirds within 1%, batch-means
-  standard error, effective samples, section consistency, trend; {doc}`../theory/convergence`),
+  The verdict uses the convergence rule on ⟨wT⟩ and ⟨|∇T|²⟩ (thirds within 1%, overlapping
+  batch-means standard error, effective samples, section consistency, trend; {doc}`../theory/convergence`),
   whether the window starts after the MSER-5 end of the transient, and the run's health:
   rollbacks (a set starting before an earlier one, which replaces data) and gaps in
   `analysis/`, jobs moving between clusters more than once or the last one not on the
@@ -69,7 +69,8 @@ reads `analysis/` and writes `outputs/nusselt.json`:
 - Nu from the three exact identities ({doc}`../theory/nusselt`);
 - Re;
 - for each, the statistics behind {doc}`../theory/convergence`: section means, the
-  batch-means standard error (and the autocorrelation one for comparison), autocorrelation
+  overlapping batch-means standard error (and the ordinary batch-means and autocorrelation
+  ones for comparison), autocorrelation
   time, effective samples, the section and trend tests, and the correlation of
   neighbouring block means;
 - `converged` (the original section rule) and `converged_stat` (the statistical rule).

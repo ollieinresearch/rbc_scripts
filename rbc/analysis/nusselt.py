@@ -26,10 +26,11 @@ Convergence diagnostics (see the "Statistical convergence" page of the documenta
     largest difference of Nu - 1 between the three equal sections of the window, in
     percent of Nu - 1 (the group's original rule: below 1% for ⟨wT⟩ and ``⟨|∇T|²⟩``).
 ``se``
-    standard error of the time mean by batch means: the window is cut into ``n_blocks``
-    equal blocks, each at least ``BLOCK_TAU`` integrated autocorrelation times long
-    (between ``N_BLOCKS_MIN`` and ``N_BLOCKS_MAX`` blocks), and se = std(block means) /
-    sqrt(n_blocks). Every test below uses it.
+    standard error of the time mean by overlapping batch means: blocks of length
+    L = T / ``n_blocks``, at least ``BLOCK_TAU`` integrated autocorrelation times long
+    (between ``N_BLOCKS_MIN`` and ``N_BLOCKS_MAX`` blocks), started at every sample. Every
+    test below uses it. ``se_nbm`` is the ordinary (non-overlapping) batch-means value,
+    for comparison.
 ``se_tau``, ``tau_int``, ``n_eff``
     the integrated autocorrelation time (Sokal's automatic window), the standard error it
     implies, and n_eff = T / (2 tau_int). ``tau_int`` sets the block length and the
@@ -42,9 +43,12 @@ Convergence diagnostics (see the "Statistical convergence" page of the documenta
 ``drift_z``
     linear trend of the block means over the window divided by its standard error.
 ``block_r1``
-    correlation between neighbouring block means. Near 0 (within about ±2/sqrt(n_blocks))
-    when the blocks are long enough to be independent; clearly positive means the standard
-    error is underestimated. Reported only.
+    correlation between neighbouring (non-overlapping) block means. For blocks longer
+    than the correlation, block_r1 ≈ tau_1 / (2 L) with tau_1 the centroid of the
+    autocorrelation function, and batch means underestimates the variance of the mean by
+    the factor 1 + 2 block_r1, whatever the shape of the autocorrelation. With 10 to 20
+    blocks its own scatter (about 1 / sqrt(n_blocks)) hides any bias that matters, so it
+    is reported only: a value near 0 does not show that the blocks are long enough.
 ``t0_mser``
     MSER-5 estimate of where the initial transient ends (White 1997), the later of the
     two checked identities.
@@ -274,6 +278,54 @@ def batch_means(t: np.ndarray, y: np.ndarray, n: int) -> tuple[float, np.ndarray
     return float(means.std(ddof=1) / np.sqrt(n)), means, centres
 
 
+def obm_se(t: np.ndarray, y: np.ndarray, n: int) -> float:
+    """Standard error of the time mean by overlapping batch means.
+
+    Blocks of length L = T / n start at every sample with room for a whole block; with
+    Ȳ_a their means and Ȳ the mean of the window, se² = mean_a (Ȳ_a - Ȳ)² / (n - 1)
+    (Meketon & Schmeiser 1984, written for continuous time). It has the same leading bias
+    as :func:`batch_means` with ``n`` blocks and, for many blocks, 2/3 of the variance of
+    se²; its own relative uncertainty is about 1 / sqrt(3 (n - 1)).
+
+    Parameters
+    ----------
+    t, y : numpy.ndarray
+        Sample times and values.
+    n : int
+        Number of block lengths in the window (L = T / n).
+
+    Returns
+    -------
+    float
+        Standard error of the time mean.
+    """
+    T = t[-1] - t[0]
+    L = T / n
+    F = np.concatenate([[0.0], cumulative_trapezoid(y, t)])
+    m = int(np.searchsorted(t, t[-1] - L, side="right"))
+    means = (np.interp(t[:m] + L, t, F) - F[:m]) / L
+    return float(np.sqrt(np.mean((means - F[-1] / T) ** 2) / (n - 1)))
+
+
+def lag1(means: np.ndarray) -> float:
+    """Correlation between neighbouring block means.
+
+    Parameters
+    ----------
+    means : numpy.ndarray
+        Block means in time order.
+
+    Returns
+    -------
+    float
+        sum (m_i - m̄)(m_{i+1} - m̄) / sum (m_i - m̄)², or NaN for fewer than 3 blocks
+        or constant means.
+    """
+    d = means - means.mean()
+    den = float(d @ d)
+    return float(d[:-1] @ d[1:] / den) if means.size >= 3 and den > 0 else float("nan")
+
+
 def mser_curve(t: np.ndarray, x: np.ndarray, batch: int = 5, max_frac: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
     """MSER-5 statistic as a function of the candidate start time (White 1997).
 
@@ -430,17 +482,18 @@ def plate_fluxes(run: Path, t0: float, t1: float) -> tuple[np.ndarray, np.ndarra
 def _stats(t: np.ndarray, y: np.ndarray, value: float, scale: float) -> dict:
     """Convergence statistics of one Nu (or Re) series ``y`` with mean ``value``;
     relative quantities are relative to ``scale`` (Nu - 1 for Nu). Every test uses the
-    batch-means standard error (:func:`batch_means`)."""
+    overlapping batch-means standard error (:func:`obm_se`)."""
     from scipy.stats import chi2
     T = t[-1] - t[0]
     sec = np.array([tmean(t, y, a, b) for a, b in section_bounds(t, N_SECTIONS)])
     tau, se_t = autocorr_time(t, y)
     nb = n_blocks(T, tau)
     se_b, blk, tc = batch_means(t, y, nb)
+    se = obm_se(t, y, nb)
+    r1 = lag1(blk)
     # each third has variance N_SECTIONS se^2 if the thirds are independent
-    chi = float(np.sum((sec - sec.mean()) ** 2) / (N_SECTIONS * se_b ** 2)) if se_b > 0 else np.inf
+    chi = float(np.sum((sec - sec.mean()) ** 2) / (N_SECTIONS * se ** 2)) if se > 0 else np.inf
     sb = se_b * np.sqrt(nb)                          # standard deviation of one block mean
-    r1 = float(np.corrcoef(blk[:-1], blk[1:])[0, 1]) if nb >= 3 and np.ptp(blk) > 0 else float("nan")
     if sb > 0:
         A = np.vstack([tc - tc.mean(), np.ones_like(tc)]).T / sb
         coef, *_ = np.linalg.lstsq(A, blk / sb, rcond=None)
@@ -449,11 +502,11 @@ def _stats(t: np.ndarray, y: np.ndarray, value: float, scale: float) -> dict:
         slope, slope_se = 0.0, 0.0
     return dict(value=value, sections=sec.tolist(),
                 spread_pct=float(100 * np.ptp(sec) / scale),
-                se=se_b, n_blocks=nb, block_len=float(T / nb), block_r1=r1,
-                se_rel_uncertainty=float(1 / np.sqrt(2 * (nb - 1))),
+                se=se, se_nbm=se_b, n_blocks=nb, block_len=float(T / nb), block_r1=r1,
+                se_rel_uncertainty=float(1 / np.sqrt(3 * (nb - 1))),
                 se_tau=float(se_t), tau_int=float(tau),
                 n_eff=float(T / (2 * tau)) if tau > 0 else float("nan"),
-                rel_se=float(se_b / scale),
+                rel_se=float(se / scale),
                 p_sections=float(chi2.sf(chi, N_SECTIONS - 1)),
                 drift_pct=float(100 * slope * T / scale),
                 drift_z=float(slope / slope_se) if slope_se > 0 else float("nan"))
@@ -484,7 +537,8 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
     res : dict
         Results written to ``outputs/nusselt.json``. Per identity (keys ``avg_wT``,
         ``avg_grad_T_sq`` and, if written, ``avg_vorticity_sq``): ``Nu``, ``sections``,
-        ``spread_pct``, ``se``, ``n_blocks``, ``block_len``, ``block_r1``, ``se_tau``,
+        ``spread_pct``, ``se``, ``se_nbm``, ``n_blocks``, ``block_len``, ``block_r1``,
+        ``se_tau``,
         ``tau_int``, ``n_eff``, ``rel_se``, ``p_sections``, ``drift_pct``, ``drift_z``. Top level: ``Nu`` and ``Nu_se`` (the
         ⟨wT⟩ values), ``Re``, ``plates``, ``qoi_spread_pct`` (⟨wT⟩ against ``⟨|∇T|²⟩``),
         ``vort_diff_pct``, ``t0_mser``, ``converged``, ``converged_stat``,
@@ -561,22 +615,32 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
     for k in CONVERGENCE_QOI:
         W, taus, _, _, dtu = tau_curve(t, series[k][0])
         series["tau"][k] = (W, taus * dtu)               # both in time units
-    series["t0_scan"] = t0_scan(t_all, nu_all["avg_wT"], t1)
+    series["t0_scan"] = t0_scan(t_all, nu_all["avg_wT"], t[0], t1)
     series["mser"] = {k: mser_curve(t_all, nu_all[k]) for k in CONVERGENCE_QOI}
     series["blocking"] = {k: blocking(t, series[k][0]) for k in CONVERGENCE_QOI}
     return res, series
 
 
-def t0_scan(t: np.ndarray, y: np.ndarray, t1: float = np.inf, n: int = 40) -> tuple[np.ndarray, ...]:
-    """Mean of ``y`` over [t0, t1] as a function of the window start t0.
+def t0_scan(t: np.ndarray, y: np.ndarray, t_ref: float, t1: float = np.inf,
+            n: int = 40) -> tuple[np.ndarray, ...]:
+    """Mean of ``y`` over [t0, t1] as a function of the window start t0, against the mean
+    from the window start actually used, ``t_ref``.
 
-    If the transient is over by some t0, the curve is flat from there on (within the
-    standard error, which grows as the window shrinks).
+    The windows are nested, so their errors are correlated. For t0 > t_ref,
+    m(t0) - m(t_ref) = a/(a + b) (m_late - m_mid) with a = t0 - t_ref, b = t1 - t0 and the
+    two stretches nearly independent; for t0 < t_ref the same holds with the early stretch
+    [t0, t_ref] added. Either way the difference has standard deviation
+    se sqrt(|t0 - t_ref| / (t1 - min(t0, t_ref))), with se the standard error of the mean
+    over [t_ref, t1]. The band is zero at t_ref and widens away from it: a start late
+    enough keeps the curve inside it to the right of t_ref, and a transient before t_ref
+    takes it outside to the left.
 
     Parameters
     ----------
     t, y : numpy.ndarray
         Times and values over the whole run.
+    t_ref : float
+        Start of the averaging window used.
     t1 : float, optional
         End of every window.
     n : int, optional
@@ -585,19 +649,22 @@ def t0_scan(t: np.ndarray, y: np.ndarray, t1: float = np.inf, n: int = 40) -> tu
     Returns
     -------
     tuple of numpy.ndarray
-        ``(t0, mean, se)``.
+        ``(t0, mean, m_ref, sd)``: start times, the mean from each, the mean from
+        ``t_ref`` (a 0-d array) and the standard deviation of each mean's difference
+        from it.
     """
     m = t <= t1
     t, y = t[m], y[m]
     starts = np.linspace(t[0], t[0] + 0.5 * (t[-1] - t[0]), n)
-    T = t[-1] - t[0]
-    se_full, _, _ = batch_means(t, y, n_blocks(T, autocorr_time(t, y)[0]))
-    means, ses = [], []
-    for s in starts:
-        k = t >= s
-        means.append(tmean(t[k], y[k]))
-        ses.append(se_full * np.sqrt(T / (t[-1] - s)))
-    return starts, np.array(means), np.array(ses)
+    w = t >= t_ref
+    tw, yw = t[w], y[w]
+    Tw = tw[-1] - tw[0]
+    se_ref = obm_se(tw, yw, n_blocks(Tw, autocorr_time(tw, yw)[0]))
+    m_ref = np.array(tmean(tw, yw))
+    means = [tmean(t[t >= s], y[t >= s]) for s in starts]
+    ref = tw[0]
+    sd = se_ref * np.sqrt(np.abs(starts - ref) / (t[-1] - np.minimum(starts, ref)))
+    return starts, np.array(means), m_ref, sd
 
 
 def _t0_arg(v: str) -> float | str:

@@ -188,7 +188,8 @@ def rules(res: dict) -> list[tuple[str, bool, str]]:
     out = [("thirds", all(res[x]["spread_pct"] < 1.0 for x in q),
             f"thirds spread {val('spread_pct', lambda v: f'{v:.3f}%')} (< 1%)"),
            ("SE", all(res[x]["rel_se"] <= c["rel_se"] for x in q),
-            f"batch-means SE {val('rel_se', lambda v: f'{100 * v:.3f}%')} of Nu-1 (<= {100 * c['rel_se']:g}%)"),
+            f"overlapping batch-means SE {val('rel_se', lambda v: f'{100 * v:.3f}%')} of Nu-1 "
+            f"(<= {100 * c['rel_se']:g}%)"),
            ("n_eff", all(res[x]["n_eff"] >= c["n_eff"] for x in q),
             f"effective samples {val('n_eff', lambda v: f'{v:.0f}')} (>= {c['n_eff']:g})"),
            ("sections", all(res[x]["p_sections"] >= c["p_sections"] for x in q),
@@ -309,10 +310,12 @@ def integrity_text(run: Path, res: dict, prof: dict, rs: dict, checks: list, ver
         r = res[k]
         L += [f"  {k}" + ("" if k in res["convergence_qoi"] else " (reported only, not a convergence check)"),
               "    thirds: " + ", ".join(f"{v:.5f}" for v in r["sections"]) + f"  (spread {r['spread_pct']:.3f}% of Nu-1)",
-              f"    Nu = {r['Nu']:.6f} ± {r['se']:.2g} from {r['n_blocks']} blocks of {r['block_len']:.3g} "
-              f"(the SE itself is uncertain by {100 * r['se_rel_uncertainty']:.0f}%)",
+              f"    Nu = {r['Nu']:.6f} ± {r['se']:.2g}, overlapping blocks of {r['block_len']:.3g} "
+              f"({r['n_blocks']} block lengths; the SE itself is uncertain by {100 * r['se_rel_uncertainty']:.0f}%; "
+              f"non-overlapping blocks give {r.get('se_nbm', np.nan):.2g})",
               f"    neighbouring block means correlate at r = {r.get('block_r1', np.nan):+.2f} "
-              f"(independent blocks: |r| below about {2 / np.sqrt(r['n_blocks']):.2f})",
+              f"(scatter about ±{1 / np.sqrt(r['n_blocks']):.2f} even for independent blocks; "
+              "a value near 0 does not show the blocks are long enough)",
               f"    tau_int = {r['tau_int']:.3g}, n_eff = {r['n_eff']:.0f}; autocorrelation SE {r['se_tau']:.2g} "
               "(for comparison, not used)",
               f"    sections p = {r['p_sections']:.3f}; trend over the window {r['drift_pct']:+.3f}% of Nu-1 "
@@ -436,7 +439,9 @@ def convergence_figure(res: dict, s: dict):
     error (alternate blocks shaded, each block's mean as a segment, the ±SE band); the
     blocking plot (SE against block length, the chosen length marked); the running
     τ_int. Last row: the whole run with the window start and the MSER-5 point, the MSER-5
-    statistic on the same time axis, and the mean against the window start.
+    statistic on the same time axis, and the mean against the window start, with the band
+    for its difference from the mean over the window used
+    (:func:`rbc.analysis.nusselt.t0_scan`).
 
     Parameters
     ----------
@@ -466,13 +471,14 @@ def convergence_figure(res: dict, s: dict):
         ax.axhspan(r["Nu"] - r["se"], r["Nu"] + r["se"], color="C1", alpha=0.3, lw=0)
         ax.axhline(r["Nu"], color="C1", lw=0.8)
         ax.set_ylabel(f"$Nu$ via {nm.QOI[key][1]}")
-        ax.set_title(f"{r['n_blocks']} blocks; neighbouring block means correlate at r = "
-                     f"{r.get('block_r1', np.nan):+.2f} (|r| < {2 / np.sqrt(r['n_blocks']):.2f} expected)", fontsize=9)
+        ax.set_title(f"{r['n_blocks']} blocks, band ±SE; neighbouring block means "
+                     f"r = {r.get('block_r1', np.nan):+.2f}", fontsize=9)
         ax = row[1]
         L, se, err = s["blocking"][key]
         ax.errorbar(L, 100 * se / (r["Nu"] - 1), yerr=100 * err / (r["Nu"] - 1), fmt="o-", ms=3, lw=0.8, capsize=2)
         ax.axvline(r["block_len"], color="C3", ls="--", lw=0.9, label="block length used")
-        ax.axhline(100 * r["rel_se"], color="C1", lw=0.8, label=f"SE used: {100 * r['rel_se']:.3f}%")
+        ax.axhline(100 * r["rel_se"], color="C1", lw=0.8,
+                   label=f"SE used (overlapping blocks): {100 * r['rel_se']:.3f}%")
         ax.set_xscale("log")
         ax.set_xlabel("block length")
         ax.set_ylabel("SE of the mean (% of Nu-1)")
@@ -506,13 +512,17 @@ def convergence_figure(res: dict, s: dict):
     ax1.set_yscale("log")
     ax1.set_ylabel("MSER-5 statistic (minimum: start)")
     ax1.legend(fontsize=8)
-    t0s, m, se = s["t0_scan"]
-    ax2.fill_between(t0s, m - 2 * se, m + 2 * se, alpha=0.25, lw=0)
+    t0s, m, m_ref, sd = s["t0_scan"]
+    ax2.fill_between(t0s, m_ref - 2 * sd, m_ref + 2 * sd, alpha=0.25, lw=0,
+                     label="±2 SE of the difference")
+    ax2.axhline(m_ref, color="0.3", lw=0.8, label="mean from the window start")
     ax2.plot(t0s, m, ".-")
+    ax2.axvline(res["t0"], color="0.3", ls="--", lw=0.8)
     ax2.axvline(res["t0_mser"], color="C3", ls=":", lw=1)
     ax2.set_xlabel(r"window start $t_0$")
     ax2.set_ylabel(r"mean $Nu$ (via $\langle wT\rangle$) over $[t_0, t_1]$")
-    ax2.set_title("flat once the transient is over (band: ±2 SE)", fontsize=9)
+    ax2.set_title("inside the band right of the window start (a brief excursion is normal)", fontsize=9)
+    ax2.legend(fontsize=8)
     return fig
 
 
