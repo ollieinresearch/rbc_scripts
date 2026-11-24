@@ -50,7 +50,7 @@ RES_KEYS = ("D_run", "D_run_at", "D_run_se", "screen", "eta", "eta_T", "dx", "dy
 RES_PREFIXES = tuple(f"{k}_{f}_{d}" for k in ("D", "Dse", "Dk2", "pileup") for f in ("vel", "temp")
                      for d in ("x", "y", "z", "meanz")) + ("kmax_eta",)
 #: Columns of variants.json copied to the rows.
-VAR_KEYS = ("B_res", "B_res_vs", "B_dt", "B_dt_vs", "B_sys")
+VAR_KEYS = ("B_res", "B_res_vs", "B_dt", "B_dt_vs", "B_code", "B_code_vs", "B_sys")
 
 
 def find_runs(root: Path, exclude: str) -> tuple[list[Path], list[tuple[str, str]]]:
@@ -167,20 +167,21 @@ def row(run: Path) -> dict:
     cfg = rc.run_config(run)
     r = dict(origin=origin(run), path=str(run), dim=p["dim"], log_ra=p["log_ra"], log_pr=p["log_pr"],
              label=p["label"], nz=cfg["nz"] or p["nz"], nx=sp.get("Nx") or cfg["nx"],
-             stepper=cfg["stepper"], cfl_safety=cfg["safety"], variant=cfg["variant"],
+             stepper=cfg["stepper"], cfl_safety=cfg["safety"], variant=cfg["variant"], code=cfg["code"],
              config_mismatch="; ".join(cfg["mismatch"]))
     if nu:
+        q = [k for k in nu.get("convergence_qoi", NU_KEYS) if k in nu]
         r.update(t0=nu["t0"], t1=nu["t1"], T_avg=nu["T_avg"], n_samples=nu["n_samples"],
-                 Nu=nu["Nu"], Nu_se=nu["Nu_se"], Nu_gradT=nu["avg_grad_T_sq"]["Nu"],
+                 Nu=nu["Nu"], Nu_se=nu["Nu_se"], Nu_gradT=nu.get("avg_grad_T_sq", {}).get("Nu", np.nan),
                  Nu_vort=nu.get("avg_vorticity_sq", {}).get("Nu", np.nan),
                  vort_diff_pct=nu.get("vort_diff_pct", np.nan),
-                 section_spread_pct=max(nu[k]["spread_pct"] for k in NU_KEYS),
+                 section_spread_pct=max(nu[k]["spread_pct"] for k in q),
                  qoi_spread_pct=nu["qoi_spread_pct"], converged=nu["converged"])
         if "se_tau" in nu["avg_wT"]:
             w = nu["avg_wT"]
             r.update(Nu_se_tau=w["se_tau"], tau_int=w["tau_int"], n_eff=w["n_eff"],
-                     p_sections=min(nu[k]["p_sections"] for k in NU_KEYS),
-                     drift_z=max((nu[k]["drift_z"] for k in NU_KEYS), key=abs),
+                     p_sections=min(nu[k]["p_sections"] for k in q),
+                     drift_z=max((nu[k]["drift_z"] for k in q), key=abs),
                      t0_mser=nu.get("t0_mser"), converged_stat=nu.get("converged_stat"))
         if "plates" in nu:
             r.update(Nu_plates=0.5 * (nu["plates"]["Nu_bot"] + nu["plates"]["Nu_top"]),
@@ -265,8 +266,9 @@ def fill_bounds(df: pd.DataFrame) -> pd.DataFrame:
 def mark_production(df: pd.DataFrame, cases: pd.DataFrame | None) -> pd.DataFrame:
     """Flag one production run per (dim, Ra, Pr).
 
-    Only baseline runs (no timestepper or safety suffix in the label) are candidates
-    unless a point has none. The run with the ``nz`` pinned in ``cases.csv`` wins; else
+    Only baseline runs (no timestepper, safety or ``_v2`` suffix in the label) are
+    candidates unless a point has none, so a Dedalus v2 run is used only where it is the
+    only data. The run with the ``nz`` pinned in ``cases.csv`` wins; else
     the finest (``nz``, then ``nx``) run marked converged; else the finest run.
 
     Parameters

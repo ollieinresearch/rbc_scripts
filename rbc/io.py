@@ -30,12 +30,36 @@ def set_files(folder: Path | str, name: str | None = None) -> list[Path]:
     Returns
     -------
     list of pathlib.Path
-        ``<name>_s<N>.h5`` files sorted by N (not alphabetically: s10 after s9).
+        ``<name>_s<N>.h5`` files sorted by N (not alphabetically: s10 after s9). Failing
+        those, ``<prefix>_<name>_s<N>.h5`` (the Dedalus v2 scripts named sets after the run,
+        e.g. ``96x96x48_Gam2_2_ra1e05_pr3e-01_analysis_s1.h5``); failing those, a single
+        ``<name>.h5`` made by ``merge_sets``. A ``<name>.h5`` next to set files is a merged
+        copy of them and is ignored.
     """
     folder = Path(folder)
     name = name or folder.name
-    files = [p for p in folder.glob(f"{name}_s*.h5") if _SET_RE.search(p.name)]
-    return sorted(files, key=lambda p: int(_SET_RE.search(p.name).group(1)))
+    key = lambda p: int(_SET_RE.search(p.name).group(1))
+    for pattern in (f"{name}_s*.h5", f"*_{name}_s*.h5"):
+        files = [p for p in folder.glob(pattern) if _SET_RE.search(p.name)]
+        if files:
+            return sorted(files, key=key)
+    merged = folder / f"{name}.h5"
+    return [merged] if merged.is_file() else []
+
+
+def set_number(path: Path | str) -> int:
+    """Set number of a file from :func:`set_files` (0 for a merged ``<name>.h5``).
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+
+    Returns
+    -------
+    int
+    """
+    m = _SET_RE.search(Path(path).name)
+    return int(m.group(1)) if m else 0
 
 
 def plan_reads(files, t_min=-np.inf, t_max=np.inf):

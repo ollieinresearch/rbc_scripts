@@ -130,10 +130,11 @@ resolution figures, which need columns this file does not have.
 | `dim`, `log_ra`, `log_pr`, `label` | from the path |
 | `nx`, `ny`, `nz` | grid (modes), from the files |
 | `stepper`, `cfl_safety`, `variant` | timestepper, CFL safety factor (from `params.conf`) and the label suffix (empty for a baseline run) |
+| `code` | `v2` for a run made with the Dedalus v2 scripts ({ref}`v2-runs`), else `v3` |
 | `config_mismatch` | where the label and `params.conf` disagree |
 | `t0`, `t1`, `T_avg`, `n_samples` | averaging window and its length |
 | `Nu`, `Nu_se` | Nu from $\langle wT\rangle$ and its batch-means standard error |
-| `Nu_gradT`, `Nu_vort` | Nu from $\langle\lvert\nabla T\rvert^2\rangle$ and from $\langle\lvert\omega\rvert^2\rangle$ |
+| `Nu_gradT`, `Nu_vort` | Nu from $\langle\lvert\nabla T\rvert^2\rangle$ and from $\langle\lvert\omega\rvert^2\rangle$ (empty for v2 runs) |
 | `Nu_plates`, `plate_imbalance_z` | mean of the two plate fluxes; their difference in standard errors (only when the plate-flux computation is on; it is currently off) |
 | `section_spread_pct`, `qoi_spread_pct` | largest spread of $Nu-1$ over thirds of the window, and between $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (%) |
 | `vort_diff_pct` | $Nu-1$ from the vorticity identity minus that from $\langle wT\rangle$, in % (resolution diagnostic, not a convergence check) |
@@ -154,6 +155,7 @@ resolution figures, which need columns this file does not have.
 | `eta`, `eta_T`, `kmax_eta_<dir>`, `kmax_etaT_<dir>` | Kolmogorov and thermal scales, and $\pi\eta/\Delta$ per direction |
 | `dx`, `dy`, `dz`, `dz_wall` | largest grid spacings; first Chebyshev node from the wall |
 | `B_res`, `B_dt`, `B_sys`, `B_res_vs`, `B_dt_vs` | systematic bounds on Nu from resolution and timestep pairs, and the run each came from ({mod}`rbc.analysis.variants`) |
+| `B_code`, `B_code_vs` | difference bound between a v2 run and the v3 run on the same grid, and the other run; reported, not part of `B_sys` |
 | `Nu_sys`, `Nu_sys_source` | systematic bound used for error bars, `measured` or `estimated` from the decades ({ref}`resolution-error-budget`) |
 | `n_jobs`, `t_run`, `iterations`, `dt_mean` | job history: jobs, time simulated, steps, mean timestep |
 | `wall_hours`, `ranks`, `core_hours`, `core_hours_source` | cost; the source says whether it is logged or estimated |

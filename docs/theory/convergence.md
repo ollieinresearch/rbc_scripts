@@ -290,7 +290,8 @@ idea and fixes the scale.
 | sections | the thirds agree within their errors: $p \ge 0.01$ in a $\chi^2$ test | no step change within the window |
 | trend | linear trend of the block means below 3 standard errors | no slow drift |
 
-All four use the overlapping batch-means standard error. The thresholds are in
+All four use the overlapping batch-means standard error. Runs from the Dedalus v2 scripts
+wrote only ⟨wT⟩, so for them the rule is applied to ⟨wT⟩ alone ({ref}`v2-runs`). The thresholds are in
 `rbc.analysis.nusselt.CRITERIA`. The plate imbalance $\overline{Nu_\text{bot} -
 Nu_\text{top}}$ is not part of the rule (David saw no need to check plate fluxes), and
 its computation is currently switched off in {func}`rbc.analysis.nusselt.compute`.

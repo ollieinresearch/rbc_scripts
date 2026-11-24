@@ -1,8 +1,10 @@
 """Naming rules for run folders, in one place.
 
 ``ra<Ra>/pr<Pr>/<label>``, with the label ``<N_z>[_<N_x>]_Gam<Lx>_<Ly>[_<suffix>...]``
-(or the older ``<N_z>_<N_x>``), each suffix a timestepper (``rk443``, ``sbdf2``, ...) or a
-CFL safety divisor (``safety2``, ``safety1p5``). Used by :func:`rbc.cases.parse_label` to
+(or the older ``<N_z>_<N_x>``), each suffix a timestepper (``rk443``, ``sbdf2``, ...), a
+CFL safety divisor (``safety2``, ``safety1p5``) or the code version (``v2``: a run made with
+the pre-2025 Dedalus v2 scripts, whose analysis tasks are time integrals; see
+:mod:`rbc.legacy`). Used by :func:`rbc.cases.parse_label` to
 read a label and by :func:`conforming` (so :mod:`rbc.collect` and :mod:`rbc.archive`) to
 decide what counts as a run. Standard library only, so that :mod:`rbc.archive` runs
 without the simulation environment.
@@ -18,8 +20,10 @@ import re
 STEPPER_RE = re.compile(r"^(rk\d+|rksmr|sbdf\d|cnab\d|mcnab\d|cnlf\d)$", re.I)
 #: CFL safety suffix: the safety factor divided by ``div`` (``p`` for a decimal point).
 SAFETY_RE = re.compile(r"^safety(?P<div>\d+(?:p\d+)?)$", re.I)
+#: Code-version suffix: ``v2`` for runs made with the Dedalus v2 scripts.
+CODE_RE = re.compile(r"^v2$", re.I)
 #: Every suffix allowed in a conforming label.
-VARIANT_RES = (STEPPER_RE, SAFETY_RE)
+VARIANT_RES = (STEPPER_RE, SAFETY_RE, CODE_RE)
 #: A label: resolution numbers, then optionally the box and the suffixes.
 LABEL_RE = re.compile(r"^(?P<nums>\d+(?:_\d+)?)(?:_Gam[\d.]+_[\d.]+(?P<suffix>(?:_[A-Za-z0-9]+)*))?$")
 #: A parameter folder, ``ra1e8`` or ``pr3e-3``.
@@ -32,7 +36,8 @@ def is_variant(token: str) -> bool:
     Parameters
     ----------
     token : str
-        One ``_``-separated part of a label after the box.
+        One ``_``-separated part of a label after the box (a timestepper, a safety divisor
+        or the code version).
 
     Returns
     -------

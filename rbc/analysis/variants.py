@@ -1,4 +1,4 @@
-"""Compare the runs of one (Ra, Pr): resolution, timestepper and CFL safety factor.
+"""Compare the runs of one (Ra, Pr): resolution, timestepper, CFL safety factor and code version.
 
 Every run directory under one parameter folder (``.../ra1e7/pr1e-2/``) is a variant
 of the same flow. This module pairs them up and turns each difference into a bound on the
@@ -17,6 +17,11 @@ Resolution pairs
 Timestep pairs
     Runs with the same (N_z, N_x) but a different timestepper or safety factor, each
     compared with the baseline (the run whose label has no suffix).
+Code pairs
+    A run made with the Dedalus v2 scripts (label suffix ``_v2``, :mod:`rbc.legacy`) and the
+    baseline on the same (N_z, N_x). The difference is reported, and kept per run as
+    ``B_code``, but not added to ``B_sys``: it compares two codes, not a numerical
+    parameter of one. v2 runs form their own resolution and timestep groups.
 
 For a pair, with Q = Nu - 1 from ⟨wT⟩ (⟨|∇T|²⟩ is reported alongside)::
 
@@ -55,7 +60,7 @@ QOIS = {"avg_wT": "<wT>", "avg_grad_T_sq": "<|grad T|^2>"}
 #: Default agreement tolerance, in percent of Nu - 1.
 TOL_PCT = 0.5
 #: Colours of the pair kinds in variants.pdf.
-PAIR_COLOURS = {"resolution": "#4477AA", "timestep": "#EE7733"}
+PAIR_COLOURS = {"resolution": "#4477AA", "timestep": "#EE7733", "code": "#009988"}
 #: Implicit solves per step, for the cost estimate (Dedalus IMEX schemes).
 STAGES = {"RK111": 1, "RK222": 2, "RK443": 4, "RKSMR": 3, "SBDF1": 1, "SBDF2": 1, "SBDF3": 1, "SBDF4": 1,
           "CNAB1": 1, "CNAB2": 1, "MCNAB2": 1, "CNLF2": 1}
@@ -102,7 +107,7 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
     -------
     pandas.DataFrame
         One row per run with ``label``, ``path``, ``nz``, ``nx``, ``stepper``,
-        ``safety``, ``variant``, ``grid`` (N_z N_x N_y), ``cost`` (:func:`cost`), ``mismatch``, Nu and standard
+        ``safety``, ``variant``, ``code``, ``grid`` (N_z N_x N_y), ``cost`` (:func:`cost`), ``mismatch``, Nu and standard
         error per identity (``Nu_<qoi>``, ``se_<qoi>``) and ``D_run`` when the run has
         ``resolution.json``. Sorted by cost.
     """
@@ -117,7 +122,8 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
         nx = res.get("Nx") or cfg["nx"] or (2 * nz if nz else None)
         ny = res.get("Ny") or nx
         r = dict(label=run.name, path=str(run), nz=nz, nx=nx, ny=ny, stepper=cfg["stepper"],
-                 safety=cfg["safety"], variant=cfg["variant"], mismatch="; ".join(cfg["mismatch"]),
+                 safety=cfg["safety"], variant=cfg["variant"], code=cfg["code"],
+                 mismatch="; ".join(cfg["mismatch"]),
                  grid=float(nz * nx * ny) if nz and nx else np.nan,
                  cost=cost(nz, nx, ny, cfg["stepper"], cfg["safety"]), D_run=res.get("D_run", np.nan),
                  D_run_at=res.get("D_run_at", ""))
@@ -138,7 +144,7 @@ def compare(a: pd.Series, b: pd.Series, kind: str, tol_pct: float) -> dict:
     ----------
     a, b : pandas.Series
         Rows of :func:`load_runs`; ``b`` is the finer (or the variant) run.
-    kind : {"resolution", "timestep"}
+    kind : {"resolution", "timestep", "code"}
         Which pair this is.
     tol_pct : float
         Agreement tolerance in percent of Nu - 1.
@@ -148,10 +154,13 @@ def compare(a: pd.Series, b: pd.Series, kind: str, tol_pct: float) -> dict:
     dict
         ``a``, ``b``, ``kind`` and, per identity q, ``delta_<q>``, ``sigma_<q>``,
         ``z_<q>``, ``pct_<q>`` (delta in % of Nu_b - 1), ``bound_<q>`` and
-        ``agree_<q>``.
+        ``agree_<q>`` (NaN and None for an identity one of the runs lacks).
     """
     out = dict(a=a["label"], b=b["label"], kind=kind)
     for q in QOIS:
+        if not (np.isfinite(a[f"Nu_{q}"]) and np.isfinite(b[f"Nu_{q}"])):
+            out.update({f"{k}_{q}": np.nan for k in ("delta", "sigma", "z", "pct", "bound")}, **{f"agree_{q}": None})
+            continue
         d = b[f"Nu_{q}"] - a[f"Nu_{q}"]
         s = float(np.hypot(a[f"se_{q}"], b[f"se_{q}"]))
         q1 = b[f"Nu_{q}"] - 1
@@ -174,17 +183,20 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
     Returns
     -------
     runs : pandas.DataFrame
-        ``df`` with ``B_res``, ``B_res_vs``, ``B_dt``, ``B_dt_vs`` and ``B_sys`` (NaN
-        where neither measured nor inherited). ``*_vs`` names the other run of the pair,
+        ``df`` with ``B_res``, ``B_res_vs``, ``B_dt``, ``B_dt_vs``, ``B_code``,
+        ``B_code_vs`` and ``B_sys`` (NaN where neither measured nor inherited). ``*_vs`` names the other run of the pair,
         or ``inherited from <label>``.
     pairs : list of dict
         Every comparison (:func:`compare`).
     """
     df = df.copy()
-    df["B_res"], df["B_dt"] = np.nan, np.nan
-    df["B_res_vs"], df["B_dt_vs"] = "", ""
+    df["B_res"], df["B_dt"], df["B_code"] = np.nan, np.nan, np.nan
+    df["B_res_vs"], df["B_dt_vs"], df["B_code_vs"] = "", "", ""
+    if "code" not in df:
+        df["code"] = "v3"
     pairs = []
-    key_dt = df["stepper"].astype(str) + "|" + df["safety"].astype(str)
+    # map(str), not astype(str): pandas 3 keeps NaN through astype(str), and groupby drops NaN keys
+    key_dt = df["stepper"].map(str) + "|" + df["safety"].map(str) + "|" + df["code"].map(str)
     for _, g in df.groupby(key_dt, sort=False):
         g = g[np.isfinite(g["grid"])].sort_values("grid")
         if g["grid"].nunique() < 2:
@@ -205,7 +217,16 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
             continue
         b0 = base.iloc[0]
         for i in g.index:
-            if i == b0.name or (g.loc[i, "stepper"] == b0["stepper"] and g.loc[i, "safety"] == b0["safety"]):
+            if i == b0.name:
+                continue
+            if g.loc[i, "code"] != b0["code"]:
+                p = compare(b0, g.loc[i], "code", tol_pct)
+                pairs.append(p)
+                for j, other in ((i, b0["label"]), (b0.name, g.loc[i, "label"])):
+                    if not (df.loc[j, "B_code"] >= p["bound_avg_wT"]):
+                        df.loc[j, ["B_code", "B_code_vs"]] = [p["bound_avg_wT"], other]
+                continue
+            if g.loc[i, "stepper"] == b0["stepper"] and g.loc[i, "safety"] == b0["safety"]:
                 continue
             p = compare(b0, g.loc[i], "timestep", tol_pct)
             pairs.append(p)
@@ -258,16 +279,19 @@ def write_txt(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_p
     for p in pairs:
         L.append(f"  {p['kind']:<11}{p['a']} -> {p['b']}")
         for q, name in QOIS.items():
+            if p[f"agree_{q}"] is None:
+                continue
             L.append(f"    {name:<14} delta {p[f'delta_{q}']:+.5f} ({p[f'pct_{q}']:+.3f}% of Nu-1), "
                      f"sigma {p[f'sigma_{q}']:.2g}, z {p[f'z_{q}']:+.1f}, bound {p[f'bound_{q}']:.3g}, "
                      f"{'agree' if p[f'agree_{q}'] else 'DIFFER'}")
     if not pairs:
-        L.append("  none: no two runs differ only in resolution, or only in timestepper / safety factor")
+        L.append("  none: no two runs differ only in resolution, timestepper / safety factor or code version")
     L += ["", "Systematic bounds per run (Nu units, '-' = not measured; B_sys = B_res + B_dt):"]
     for _, r in df.iterrows():
         pct = 100 * r["B_sys"] / (r["Nu_avg_wT"] - 1)
         L.append(f"  {r['label']:<30} B_res {_g(r['B_res'])} ({r['B_res_vs'] or '-'}), "
-                 f"B_dt {_g(r['B_dt'])} ({r['B_dt_vs'] or '-'}), B_sys {_g(r['B_sys'])} = {_g(pct, '.3f')}% of Nu-1")
+                 f"B_dt {_g(r['B_dt'])} ({r['B_dt_vs'] or '-'}), B_sys {_g(r['B_sys'])} = {_g(pct, '.3f')}% of Nu-1"
+                 + (f"; v2 vs v3 B_code {_g(r['B_code'])} ({r['B_code_vs']}), not in B_sys" if r["B_code_vs"] else ""))
     path.write_text("\n".join(L) + "\n")
 
 
@@ -333,6 +357,8 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
         nb = df.loc[df["label"] == p["b"], "Nu_avg_wT"].iloc[0] - 1
         c = PAIR_COLOURS[p["kind"]]
         for j, (q, (mk, filled)) in enumerate(marks.items()):
+            if p[f"agree_{q}"] is None:
+                continue
             ax.errorbar(k + (j - 0.5) * 0.2, p[f"pct_{q}"], yerr=200 * p[f"sigma_{q}"] / nb, fmt=mk, ms=5,
                         capsize=3, color=c, ecolor=c, mfc=c if filled else "none")
     ax.set_xticks(range(len(pairs)), [f"{p['a']}\n→ {p['b']}" for p in pairs], fontsize=8)
@@ -340,7 +366,7 @@ def plot(df: pd.DataFrame, pairs: list[dict], path: Path, title: str, tol_pct: f
     ax.set_ylabel("Δ(Nu − 1)  [% of Nu − 1]")
     ax.set_title(f"Pair differences ± 2σ; grey: ±{tol_pct:g}% tolerance", fontsize=10)
     ax.legend([Line2D([], [], color=c, marker="o", ls="") for c in PAIR_COLOURS.values()],
-              ["resolution pair", "timestepper / safety pair"], fontsize=8)
+              ["resolution pair", "timestepper / safety pair", "code-version pair (v2 vs v3)"], fontsize=8)
     fig.suptitle(title)
     fig.savefig(path)
     plt.close(fig)
@@ -376,7 +402,8 @@ def run(param_dir, tol_pct: float = TOL_PCT, plots: bool = True) -> dict | None:
     write_txt(df, pairs, out / "variants.txt", title, tol_pct)
     if plots:
         plot(df, pairs, out / "variants.pdf", title, tol_pct)
-    keep = ["label", "nz", "nx", "stepper", "safety", "variant", "B_res", "B_res_vs", "B_dt", "B_dt_vs", "B_sys"]
+    keep = ["label", "nz", "nx", "stepper", "safety", "variant", "code", "B_res", "B_res_vs", "B_dt", "B_dt_vs",
+            "B_code", "B_code_vs", "B_sys"]
     rec = dict(tol_pct=tol_pct, runs={r["label"]: {k: (None if isinstance(r[k], float) and not np.isfinite(r[k])
                                                        else r[k]) for k in keep}
                                        for _, r in df.iterrows()}, pairs=pairs)

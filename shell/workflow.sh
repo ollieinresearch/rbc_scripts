@@ -221,9 +221,9 @@ post_job() {
 
 # This run's analysis: Nu and Re, profiles, spectra, resolution, and the observables,
 # integrity and resources reports in outputs/ (rbc.analysis.pipeline). AVG_TIME may be a
-# number or "auto" (MSER-5).
+# number or "auto" (MSER-5, also used when it is unset).
 post_process() {
-    python3 -m rbc.analysis.pipeline "$PWD" --t0 "${AVG_TIME:-0}" --recalculate
+    python3 -m rbc.analysis.pipeline "$PWD" --t0 "${AVG_TIME:-auto}" --recalculate
 }
 
 # 3D render movie with the spectra panel underneath (needs SNAPSHOTS and the vis env).

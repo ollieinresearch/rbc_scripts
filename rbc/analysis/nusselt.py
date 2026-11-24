@@ -14,7 +14,9 @@ The plate fluxes Nu_bot = -∂T/∂z(0) and Nu_top = -∂T/∂z(1), from the hor
 averaged temperature profile, are a fourth estimate; they are reported but not part of
 the convergence rule.
 
-Convergence is judged on Nu - 1 from ⟨wT⟩ and from ``⟨|∇T|²⟩`` only (``CONVERGENCE_QOI``).
+Convergence is judged on Nu - 1 from ⟨wT⟩ and from ``⟨|∇T|²⟩`` only (``CONVERGENCE_QOI``;
+on ⟨wT⟩ alone for runs made with the Dedalus v2 scripts, which wrote no ``⟨|∇T|²⟩``: see
+:mod:`rbc.legacy`, whose running time integrals are turned into interval means first).
 The vorticity identity is computed and reported but not checked: ``⟨|ω|²⟩`` is dominated by
 the smallest scales, which can be under-resolved while the velocity and temperature
 spectra, and so the heat transport, are not. Its difference from ⟨wT⟩ is reported as
@@ -68,7 +70,7 @@ from pathlib import Path
 import numpy as np
 from scipy.integrate import cumulative_trapezoid, trapezoid
 
-from rbc import io
+from rbc import io, legacy
 from rbc.cases import parse_run_path
 
 N_SECTIONS = 3
@@ -528,7 +530,7 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
         Run directory containing ``analysis/`` (and optionally ``horizontal_analysis/``).
     t0 : float or "auto", optional
         Start of the averaging window; ``"auto"`` uses the MSER-5 estimate (the later of
-        the two checked Nu series).
+        the checked Nu series).
     t1 : float, optional
         End of the averaging window.
 
@@ -542,7 +544,8 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
         ``tau_int``, ``n_eff``, ``rel_se``, ``p_sections``, ``drift_pct``, ``drift_z``. Top level: ``Nu`` and ``Nu_se`` (the
         ⟨wT⟩ values), ``Re``, ``plates``, ``qoi_spread_pct`` (⟨wT⟩ against ``⟨|∇T|²⟩``),
         ``vort_diff_pct``, ``t0_mser``, ``converged``, ``converged_stat``,
-        ``convergence_qoi``.
+        ``convergence_qoi`` (the identities checked; ⟨wT⟩ alone for a v2 run, whose
+        ``qoi_spread_pct`` is then NaN) and ``format`` (``"v2"`` or ``"v3"``).
     series : dict
         Time series for the report figures (:mod:`rbc.analysis.report`): the window
         ``t``, the whole run ``t_all`` and ``nu_all``, per identity ``(instantaneous,
@@ -550,12 +553,17 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
         ``blocking``.
     """
     tasks = list(QOI) + ["avg_K", "Ra", "Pr"]
-    t_all, d_all = io.load_series(run / "analysis", tasks,
-                                  optional=("avg_K", "Ra", "Pr", "avg_vorticity_sq"))
+    v2 = legacy.is_v2(run / "analysis")
+    optional = ("avg_K", "Ra", "Pr", "avg_vorticity_sq") + (("avg_grad_T_sq",) if v2 else ())
+    t_all, d_all = io.load_series(run / "analysis", tasks, optional=optional)
+    dt_all = None
+    if v2:      # running time integrals -> means over each output interval
+        t_all, d_all, dt_all = legacy.to_rates(t_all, d_all)
     Ra, Pr = run_params(run, d_all)
     qois = [k for k in QOI if k in d_all]
+    cq = [k for k in CONVERGENCE_QOI if k in d_all]
     nu_all = {k: QOI[k][0](d_all[k].ravel(), Ra, Pr) for k in qois}
-    t0_mser = max(mser(t_all, nu_all[k]) for k in CONVERGENCE_QOI)
+    t0_mser = max(mser(t_all, nu_all[k]) for k in cq)
     if isinstance(t0, str):
         if t0 != "auto":
             raise ValueError(f"t0 must be a number or 'auto', not {t0!r}")
@@ -567,13 +575,15 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
 
     res = dict(Ra=Ra, Pr=Pr, t_start=float(t_all[0]), t_end=float(t_all[-1]), t0=float(t[0]), t1=float(t[-1]),
                T_avg=float(t[-1] - t[0]), n_samples=int(t.size), t0_mser=float(t0_mser), criteria=CRITERIA,
-               convergence_qoi=list(CONVERGENCE_QOI))
+               convergence_qoi=cq, format="v2" if v2 else "v3")
     series = dict(t=t, t_all=t_all, nu_all=nu_all)
+    # the exact window mean: interval means weighted by length for v2, Simpson otherwise
+    wmean = (lambda x: legacy.interval_mean(x, dt_all[w])) if v2 else (lambda x: tmean(t, x))
     for task in qois:
         f = QOI[task][0]
         x = d_all[task][w].ravel()
         y = f(x, Ra, Pr)
-        nu = float(f(tmean(t, x), Ra, Pr))
+        nu = float(f(wmean(x), Ra, Pr))
         s = _stats(t, y, nu, nu - 1)
         s["Nu"] = s.pop("value")
         res[task] = s
@@ -581,20 +591,20 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
     if "avg_K" in d_all:
         K = d_all["avg_K"][w].ravel()
         re_inst = np.sqrt(Ra / Pr * K)
-        re = float(np.sqrt(Ra / Pr * tmean(t, K)))
+        re = float(np.sqrt(Ra / Pr * wmean(K)))
         s = _stats(t, re_inst, re, re)
         s["Re"] = s.pop("value")
         res["Re"] = s
         series["avg_K"] = (K, np.sqrt(Ra / Pr * cumulative_trapezoid(K, t) / (t[1:] - t[0])))
         series["K_all"] = d_all["avg_K"].ravel()
 
-    nus = np.array([res[k]["Nu"] for k in CONVERGENCE_QOI]) - 1
+    nus = np.array([res[k]["Nu"] for k in cq]) - 1
     res["Nu"] = res["avg_wT"]["Nu"]
     res["Nu_se"] = res["avg_wT"]["se"]
-    res["qoi_spread_pct"] = float(100 * (nus.max() - nus.min()) / nus.mean())
+    res["qoi_spread_pct"] = float(100 * (nus.max() - nus.min()) / nus.mean()) if len(cq) > 1 else float("nan")
     if "avg_vorticity_sq" in res:
         res["vort_diff_pct"] = float(100 * (res["avg_vorticity_sq"]["Nu"] - res["Nu"]) / (res["Nu"] - 1))
-    res["converged"] = bool(all(res[k]["spread_pct"] < 1.0 for k in CONVERGENCE_QOI))
+    res["converged"] = bool(all(res[k]["spread_pct"] < 1.0 for k in cq))
 
     # plate fluxes: reported, not part of the convergence rule
     """
@@ -610,14 +620,14 @@ def compute(run: Path, t0: float | str = 0.0, t1: float = np.inf) -> tuple[dict,
                              imbalance_z=float(imb / se_d) if se_d > 0 else float("nan"))
         series["plates"] = (tp, nbot, ntop)
     """
-    res["converged_stat"] = bool(all(_passes(res[k]) for k in CONVERGENCE_QOI))
+    res["converged_stat"] = bool(all(_passes(res[k]) for k in cq))
     series["tau"] = {}
-    for k in CONVERGENCE_QOI:
+    for k in cq:
         W, taus, _, _, dtu = tau_curve(t, series[k][0])
         series["tau"][k] = (W, taus * dtu)               # both in time units
     series["t0_scan"] = t0_scan(t_all, nu_all["avg_wT"], t[0], t1)
-    series["mser"] = {k: mser_curve(t_all, nu_all[k]) for k in CONVERGENCE_QOI}
-    series["blocking"] = {k: blocking(t, series[k][0]) for k in CONVERGENCE_QOI}
+    series["mser"] = {k: mser_curve(t_all, nu_all[k]) for k in cq}
+    series["blocking"] = {k: blocking(t, series[k][0]) for k in cq}
     return res, series
 
 
@@ -630,7 +640,7 @@ def t0_scan(t: np.ndarray, y: np.ndarray, t_ref: float, t1: float = np.inf,
     m(t0) - m(t_ref) = a/(a + b) (m_late - m_mid) with a = t0 - t_ref, b = t1 - t0 and the
     two stretches nearly independent; for t0 < t_ref the same holds with the early stretch
     [t0, t_ref] added. Either way the difference has standard deviation
-    se sqrt(|t0 - t_ref| / (t1 - min(t0, t_ref))), with se the standard error of the mean
+    ``se sqrt(|t0 - t_ref| / (t1 - min(t0, t_ref)))``, with se the standard error of the mean
     over [t_ref, t1]. The band is zero at t_ref and widens away from it: a start late
     enough keeps the curve inside it to the right of t_ref, and a transient before t_ref
     takes it outside to the left.

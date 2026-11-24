@@ -9,8 +9,9 @@ Steps, each skipped if its output is newer than its data (unless ``--recalculate
 
 1. ``outputs/nusselt.json`` (:mod:`rbc.analysis.nusselt`) over the window starting at
    ``--t0``, else at AVG_TIME from the run's ``params.conf`` (a time, or ``auto`` for
-   MSER-5);
-2. ``outputs/profiles.json`` and ``profiles.npz`` (:mod:`rbc.analysis.profiles`);
+   MSER-5), else (no ``params.conf``, or no AVG_TIME in it) at the MSER-5 estimate;
+2. ``outputs/profiles.json`` and ``profiles.npz`` (:mod:`rbc.analysis.profiles`; from
+   ``horizontal_analysis/``, or from ``analysis/`` for a Dedalus v2 run);
 3. ``outputs/spectra.json`` and the cumulative spectra figures (:mod:`rbc.spectra.cumulative`);
 4. ``outputs/resolution.json`` (:mod:`rbc.analysis.resolution`);
 5. the reports ``observables``, ``integrity`` and ``resources`` (``.txt``, and ``.pdf``
@@ -42,14 +43,14 @@ def avg_time(run: Path) -> float | str:
     Returns
     -------
     float or str
-        The value, ``"auto"``, or 0.0 if unset.
+        The value, or ``"auto"`` (MSER-5) if it says so or is not set.
     """
     conf = run / "params.conf"
     if conf.exists():
         m = re.search(r"^\s*export\s+AVG_TIME=([-+\w.]+)", conf.read_text(), re.M)
         if m:
             return "auto" if m.group(1) == "auto" else float(m.group(1))
-    return 0.0
+    return "auto"
 
 
 def stale(out: Path, data_dir: Path) -> bool:
@@ -125,8 +126,8 @@ def process(run: Path, recalc: bool = False, t0=None, plots: bool = True) -> lis
         (out / "nusselt.json").write_text(json.dumps(res, indent=1))
         log.append("nusselt")
     t_win = json.loads((out / "nusselt.json").read_text())["t0"]
-    if (run / "horizontal_analysis").exists() and (recalc or stale(out / "profiles.json", run / "horizontal_analysis")
-                                                   or newer(out / "nusselt.json", out / "profiles.json")):
+    src = profiles.source(run)
+    if src and (recalc or stale(out / "profiles.json", src[0]) or newer(out / "nusselt.json", out / "profiles.json")):
         try:
             prof = profiles.compute(run, t_win)
         except (FileNotFoundError, KeyError, ValueError) as e:

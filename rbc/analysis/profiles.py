@@ -12,6 +12,12 @@ the distance from the wall to the peak of theta_rms and of the horizontal rms ve
 ``n_*`` is the number of Chebyshev nodes of the simulation grid inside each layer.
 ``uh_peak`` is that peak value and ``u_wall_slope`` the wall gradient of the horizontal rms
 velocity (the rms wall shear rate), so ``delta_u_slope = uh_peak / u_wall_slope``.
+
+Runs made with the Dedalus v2 scripts have no ``horizontal_analysis/``; their profiles are
+running time integrals in ``analysis/`` (:mod:`rbc.legacy`), read from there instead. The
+CFL version of those scripts wrote no ``avg_v_sq``, so for its runs the horizontal-velocity
+quantities (``uh_rms``, ``delta_u``, ``delta_u_slope``, ``uh_peak``, ``u_wall_slope``,
+``Re_rms``) are left out.
 """
 from __future__ import annotations
 
@@ -22,7 +28,7 @@ from pathlib import Path
 import numpy as np
 from numpy.polynomial import Chebyshev
 
-from rbc import io
+from rbc import io, legacy
 from rbc.cases import parse_run_path
 
 TASKS = ["avg_T", "avg_u_sq", "avg_v_sq", "avg_w_sq"]
@@ -64,13 +70,35 @@ def _peak_dist(fc, n=20001):
     return 0.5 * ((zb[np.argmax(fc(zb))] + 0.5) + (0.5 - zt[np.argmax(fc(zt))]))
 
 
+def source(run: Path) -> tuple[Path, bool] | None:
+    """Where a run's horizontal-average profiles are.
+
+    Parameters
+    ----------
+    run : pathlib.Path
+        Run directory.
+
+    Returns
+    -------
+    tuple or None
+        ``(folder, v2)``: ``horizontal_analysis/`` if it has set files, else ``analysis/``
+        of a v2 run (with ``v2`` True); None if the run has no profiles.
+    """
+    run = Path(run)
+    if io.set_files(run / "horizontal_analysis"):
+        return run / "horizontal_analysis", False
+    if legacy.is_v2(run / "analysis"):
+        return run / "analysis", True
+    return None
+
+
 def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
     """Time-averaged profiles and boundary-layer diagnostics.
 
     Parameters
     ----------
     run : pathlib.Path
-        Run directory with ``horizontal_analysis/``.
+        Run directory with ``horizontal_analysis/`` (or a v2 run: see :func:`source`).
     t0, t1 : float, optional
         Averaging window.
 
@@ -83,25 +111,43 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
 
     Raises
     ------
+    FileNotFoundError
+        If the run has no profiles (:func:`source`).
     ValueError
         With fewer than three writes in the window.
     """
-    hdir = run / "horizontal_analysis"
-    t, d = io.load_series(hdir, TASKS + OPTIONAL, t0, t1, optional=OPTIONAL)
+    src = source(run)
+    if src is None:
+        raise FileNotFoundError(f"{run}: no horizontal_analysis/ and not a v2 run")
+    hdir, v2 = src
+    optional = OPTIONAL + (["avg_v_sq"] if v2 else [])
+    t, d = io.load_series(hdir, TASKS + OPTIONAL, t0, t1, optional=optional)
     if t.size < 3:
         raise ValueError(f"{run}: only {t.size} writes after t={t0}")
     z = io.task_grid(hdir, "avg_T")
+    if z is None and v2:
+        z = legacy.z_grid(hdir, d["avg_T"].shape[-1])
     if z is None:  # older files saved z as a task
         _, zd = io.load_series(hdir, ["z_an"], t[0], t[0])
         z = zd["z_an"][0]
     order = np.argsort(z)
-    z = z[order] - 0.5
-    m = {k: io.time_mean(t, v)[order] for k, v in d.items()}
+    if v2:
+        # running time integrals: the window mean is exact; z is already in [-1/2, 1/2]
+        z = z[order]
+        m = {k: ((v[-1] - v[0]) / (t[-1] - t[0]))[order] for k, v in d.items()}
+        b = 0.5 - z                                     # conduction profile; T_tot = T + b
+        if "avg_T_sq" in m:
+            m["avg_T_sq"] = m["avg_T_sq"] + 2 * b * m["avg_T"] + b ** 2
+        m["avg_T"] = m["avg_T"] + b
+    else:
+        z = z[order] - 0.5
+        m = {k: io.time_mean(t, v)[order] for k, v in d.items()}
 
     T = m["avg_T"]
-    out = dict(z=z, T=T, w_rms=np.sqrt(m["avg_w_sq"]),
-               uh_rms=np.sqrt(m["avg_u_sq"] + m["avg_v_sq"]),
-               u2=m["avg_u_sq"] + m["avg_v_sq"] + m["avg_w_sq"])
+    out = dict(z=z, T=T, w_rms=np.sqrt(m["avg_w_sq"]))
+    if "avg_v_sq" in m:
+        out.update(uh_rms=np.sqrt(m["avg_u_sq"] + m["avg_v_sq"]),
+                   u2=m["avg_u_sq"] + m["avg_v_sq"] + m["avg_w_sq"])
     if "avg_T_sq" in m:   # fluctuations about the time- and horizontal-mean profile
         out["theta_rms"] = np.sqrt(np.maximum(m["avg_T_sq"] - T ** 2, 0))
 
@@ -116,20 +162,22 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
     dTdz = Tc.deriv()(z)
     g_bot, g_top = np.abs(Tc.deriv()(np.array([-0.5, 0.5])))
     nu_wall = 0.5 * (g_bot + g_top)
-    uc = cheb(out["uh_rms"])
-    u_slope = np.abs(uc.deriv()(np.array([-0.5, 0.5]))).mean()
-    bl = dict(delta_T=0.5 / nu_wall,                      # tangent at wall meets T = 1/2: 1/(2 Nu)
-              delta_u=_peak_dist(uc),                      # wall to peak of horizontal rms velocity
-              delta_u_slope=out["uh_rms"].max() / u_slope)  # tangent at wall meets the peak value
+    bl = dict(delta_T=0.5 / nu_wall)                     # tangent at wall meets T = 1/2: 1/(2 Nu)
+    uh = {}
+    if "uh_rms" in out:
+        uc = cheb(out["uh_rms"])
+        u_slope = np.abs(uc.deriv()(np.array([-0.5, 0.5]))).mean()
+        bl.update(delta_u=_peak_dist(uc),                  # wall to peak of horizontal rms velocity
+                  delta_u_slope=out["uh_rms"].max() / u_slope)  # tangent at wall meets the peak value
+        uh = dict(uh_peak=float(out["uh_rms"].max()), u_wall_slope=float(u_slope),
+                  Re_rms=float((Ra / Pr) ** 0.5 * np.sqrt(cheb(out["u2"]).integ(lbnd=-0.5)(0.5))))
     if "theta_rms" in out:
         bl["delta_T_rms"] = _peak_dist(cheb(out["theta_rms"]))
     zs = cheb_grid(nz_sim)
     nodes = {f"n_{k}": int(np.sum(zs + 0.5 < v)) for k, v in bl.items()}   # nodes in the bottom layer
 
     diag = dict(Ra=Ra, Pr=Pr, nz=nz_sim, t0=float(t[0]), t1=float(t[-1]), n_writes=int(t.size),
-                Nu_wall_bot=float(g_bot), Nu_wall_top=float(g_top),
-                uh_peak=float(out["uh_rms"].max()), u_wall_slope=float(u_slope),
-                Re_rms=float((Ra / Pr) ** 0.5 * np.sqrt(cheb(out["u2"]).integ(lbnd=-0.5)(0.5))),
+                Nu_wall_bot=float(g_bot), Nu_wall_top=float(g_top), **uh,
                 **{k: float(v) for k, v in bl.items()}, **nodes)
     if "havg_wT" in m:
         out["nu_z"] = (Ra * Pr) ** 0.5 * m["havg_wT"] - dTdz   # total heat flux; flat when converged
@@ -156,12 +204,12 @@ def figure(prof: dict):
 
     style.use("diag")
     S = style.SYM
-    panels = [
+    panels = [(k, lab) for k, lab in (
         ("T", r"$\overline{T}$"),
         ("w_rms", r"$\sqrt{\overline{w^2}}$"),
         ("uh_rms", r"$\sqrt{\overline{u^2+v^2}}$"),
         ("u2", r"$\overline{u^2+v^2+w^2}$"),
-    ]
+    ) if k in prof]
     if "theta_rms" in prof:
         panels.insert(1, ("theta_rms", r"$\theta_{\rm rms}$"))
     if "nu_z" in prof:
@@ -178,9 +226,11 @@ def figure(prof: dict):
     if "nu_z" in prof:
         axes[-1].axvline(0, color="0.5", lw=0.8, ls="--")
         axes[-1].set_title(rf"$\langle Nu\rangle_z={dg['Nu_flux_mean']:.5g}$")
-    fig.suptitle(f"$t\\in[{dg['t0']:.1f},{dg['t1']:.1f}]$, "
-                 f"$\\delta_T={dg['delta_T']:.4f}$ ({dg['n_delta_T']} nodes), "
-                 f"$\\delta_u={dg['delta_u']:.4f}$ ({dg['n_delta_u']} nodes), $Re={dg['Re_rms']:.4g}$")
+    title = (f"$t\\in[{dg['t0']:.1f},{dg['t1']:.1f}]$, "
+             f"$\\delta_T={dg['delta_T']:.4f}$ ({dg['n_delta_T']} nodes)")
+    if "delta_u" in dg:
+        title += f", $\\delta_u={dg['delta_u']:.4f}$ ({dg['n_delta_u']} nodes), $Re={dg['Re_rms']:.4g}$"
+    fig.suptitle(title)
     return fig
 
 

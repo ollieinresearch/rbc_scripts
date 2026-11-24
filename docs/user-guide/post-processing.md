@@ -133,7 +133,8 @@ parameter folder; the post job does not, since it looks at one run only.
 ## Choosing the averaging start
 
 `AVG_TIME` in `params.conf` sets it for the post job and for {mod}`rbc.collect`. `auto`
-is a sensible default; a number is reproducible and can be chosen from the scan in
+(MSER-5) is a sensible default, and is used when `AVG_TIME` is not set or the run has no
+`params.conf` (the Dedalus v2 runs); a number is reproducible and can be chosen from the scan in
 `integrity.pdf`. Profiles and spectra always use the start that the Nusselt analysis
 settled on, so they agree. The integrity verdict says CHECK if a number starts the window
 before the MSER-5 end of the transient.

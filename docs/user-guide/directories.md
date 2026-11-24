@@ -41,7 +41,7 @@ Every simulation is one {term}`run directory` on scratch:
 
 ```text
 $SCRATCH/ollie_rb_data/3d/ra1e8/pr1e0/108_Gam2_2
-                      │   │     │     └── label: <N_z>[_<N_x>]_Gam2_2[_<stepper>][_safety<k>]
+                      │   │     │     └── label: <N_z>[_<N_x>]_Gam2_2[_<stepper>][_safety<k>][_v2]
                       │   │     └──────── Pr = 1   (pr<mantissa>e<exponent>)
                       │   └────────────── Ra = 10^8
                       └────────────────── dimension
@@ -64,6 +64,7 @@ default CFL safety factor; anything else is written into the label
 | `192_Gam2_2_rk443` | timestepper RK443 (any Dedalus scheme name, lower case: `rk111`, `sbdf2`, `cnab2`, ...) |
 | `192_Gam2_2_safety2` | CFL safety factor divided by 2 (`safety4`: by 4; `safety1p5`: by 1.5) |
 | `192_Gam2_2_rk443_safety2` | both |
+| `48_Gam2_2_v2` | made with the Dedalus v2 scripts before 2025 ({ref}`v2-runs`) |
 
 $N_x$ must be even (RealFourier) and should factor into small primes for the FFTs.
 
@@ -73,17 +74,42 @@ A folder in the tree whose name does not follow the convention (`192_old`,
 and {mod}`rbc.archive` leave it out and list it, with the reason, at the end of their
 output; nothing is renamed, moved or deleted, and the post job still analyses and prunes it
 like any run. Rename a folder to make it count. The rules, and the list of allowed
-suffixes (timesteppers and `safety<k>`), are in {mod}`rbc.naming`: a new kind of variant
-suffix is added there.
+suffixes (timesteppers, `safety<k>` and `v2`), are in {mod}`rbc.naming`: a new kind of
+variant suffix is added there.
 
 The label is a name; `params.conf` is what the run used (`RES_Z`, `RES_HOR`, `STEPPER`,
 `CFL_SAFETY`), so it wins where the two disagree, and the disagreement is reported
 (`config_mismatch` in `results.csv`, a warning in `variants.txt`). The grid sizes used by
 the analysis come from the output files themselves.
 
-Runs in one parameter folder that differ in resolution, timestepper or safety factor are
-compared automatically ({mod}`rbc.analysis.variants`, {ref}`resolution-error-budget`). Only
-baseline runs (no stepper or safety suffix) are candidates for the {term}`production run`.
+Runs in one parameter folder that differ in resolution, timestepper, safety factor or code
+version are compared automatically ({mod}`rbc.analysis.variants`,
+{ref}`resolution-error-budget`). Only baseline runs (no suffix) are candidates for the
+{term}`production run`, unless a point has none: so a v2 run is used only where it is the
+only data.
+
+(v2-runs)=
+### Runs from the Dedalus v2 scripts
+
+Runs made before 2025 with `rayleigh_benard_script3D.py` (fixed timestep) or
+`rayleigh_benard_script3D-2.py` (CFL timestep) carry the suffix `_v2`. They have only
+`analysis/` (and `state/`, in the Dedalus v2 format), and their analysis tasks are running
+time integrals rather than instantaneous values ({mod}`rbc.legacy`). The pipeline
+recognizes them from the files (the task `h_avg_K` exists only there), so nothing has to be
+set by hand:
+
+- Nu comes from ⟨wT⟩ alone, the only identity they wrote, and the convergence rule is
+  applied to it alone. The window mean is exact: the difference of the integral over the
+  window, divided by its length.
+- The profiles come from `analysis/`, which held them. Runs from the CFL script wrote no
+  ⟨v²⟩, so their horizontal-velocity boundary-layer numbers are left out.
+- With no `params.conf`, the window starts at the MSER-5 estimate.
+- They are never continued: their checkpoints are in the v2 format. The archive leaves
+  `state/` out, as for every run.
+- An `info.txt` from the old `analysis.py` is kept; for other runs the reports remove it.
+
+The integrity report checks that the label and the files agree (`analysis files: v2 format,
+label says v2`), so a v2 run without the suffix shows up as CHECK.
 
 ## Inside a run directory
 

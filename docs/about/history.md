@@ -60,3 +60,13 @@ Run directories made before 2026 used separate scripts. Where their code went:
 | post-processing inside `run_sim.sh`; `post_process.sh`, `plotting.sh` | `shell/post.sh`, a dependent one-node job; plotting in `shell/vis.sh`, on request |
 | `backup_and_prune` (backups from the post job) | {mod}`rbc.housekeeping` (pruning, in the post job) and {mod}`rbc.archive` (copies to project space, by hand) |
 | `info.txt`, `info.pdf` | the observables, integrity and resources reports ({mod}`rbc.analysis.report`) |
+
+The runs from before 2025 came from a still older set of Dedalus v2 scripts. Their runs are
+analysed by the same pipeline, under the label suffix `_v2` ({ref}`v2-runs`):
+
+| v2 scripts | Now |
+|---|---|
+| `rayleigh_benard_script3D.py` (fixed timestep), `rayleigh_benard_script3D-2.py` (CFL) | not run again; their output format is read by {mod}`rbc.legacy` |
+| `prelim.py` (instantaneous Nu and kinetic energy, to choose the averaging start by eye) | the MSER-5 start and the start-time scan in `integrity.pdf` |
+| `analysis.py` (Nu from the integral of ⟨wT⟩ over the window; four quarters; profiles) | {mod}`rbc.analysis.nusselt` and {mod}`rbc.analysis.profiles`, which give the same window mean |
+| `run_sim_basic.sh`, `run_sim_with_ic.sh`, `restart.sh`, `initial_condition.py`; `merge_procs` / `merge_sets` | {doc}`../user-guide/workflow`; files are written gathered or virtual, so no merging step |

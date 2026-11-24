@@ -36,7 +36,8 @@ import numpy as np
 from rbc import io, jobs
 from rbc.analysis import nusselt as nm
 
-#: Files the reports replace; removed when the reports are written so no stale copy is left.
+#: Files the reports replace; removed when the reports are written so no stale copy is left
+#: (except in v2 runs, whose ``info.txt`` came from the old scripts and is kept).
 OBSOLETE = ("info.txt", "info.pdf", "profiles.pdf", "resolution.txt", "resolution.pdf")
 GAP_FACTOR = 10          # a gap longer than this many sample spacings is flagged
 LINE = "-" * 88
@@ -104,7 +105,7 @@ def set_history(run: Path) -> list[dict]:
         except OSError:
             continue
         if t.size:
-            out.append(dict(set=int(f.stem.rsplit("_s", 1)[1]), t0=float(t[0]), t1=float(t[-1]), n=int(t.size),
+            out.append(dict(set=io.set_number(f), t0=float(t[0]), t1=float(t[-1]), n=int(t.size),
                             dt=float(np.median(np.diff(t))) if t.size > 1 else np.nan))
     return out
 
@@ -165,8 +166,12 @@ def health(run: Path, res: dict) -> list[tuple[bool, str]]:
     hold = run / "PRUNE_HOLD"
     out.append((not hold.exists(), "PRUNE_HOLD: " + (hold.read_text().strip().splitlines()[-1] if hold.exists()
                                                      else "none")))
-    mism = rc.run_config(run)["mismatch"]
+    cfg = rc.run_config(run)
+    mism = cfg["mismatch"]
     out.append((not mism, "label and params.conf: " + ("; ".join(mism) if mism else "agree")))
+    fmt = res.get("format", "v3")
+    out.append((fmt == cfg["code"], f"analysis files: {fmt} format, label says {cfg['code']}"
+                + ("" if fmt == cfg["code"] else " (add or remove the _v2 suffix of the folder)")))
     return out
 
 
@@ -258,7 +263,10 @@ def observables_text(run: Path, res: dict, prof: dict, verd: str) -> list[str]:
     if "plates" in res:
         pl = res["plates"]
         L.append(f"  plates: bottom {pl['Nu_bot']:.6f}, top {pl['Nu_top']:.6f}")
-    L.append(f"  <wT> vs <|grad T|^2>: {res['qoi_spread_pct']:.3f}% of Nu-1")
+    if np.isfinite(res.get("qoi_spread_pct", np.nan)):
+        L.append(f"  <wT> vs <|grad T|^2>: {res['qoi_spread_pct']:.3f}% of Nu-1")
+    elif res.get("format") == "v2":
+        L.append("  (Dedalus v2 run: only <wT> was written, so there is no second identity to compare)")
     bl = boundary_layers(res, prof)
     if "Re" in res:
         L += ["", "Reynolds and Peclet numbers",
@@ -268,14 +276,16 @@ def observables_text(run: Path, res: dict, prof: dict, verd: str) -> list[str]:
         L += ["", f"Boundary layers (time-mean profiles, mean of both plates; t = {prof['t0']:.4g} to {prof['t1']:.4g})",
               f"  delta_T = 1/(2 Nu_wall)                  {prof['delta_T']:.5g}",
               *([f"  delta_T_rms (peak of theta_rms)          {prof['delta_T_rms']:.5g}"] if "delta_T_rms" in prof else []),
-              f"  delta_u (peak of u_h,rms)                {prof['delta_u']:.5g}",
-              f"  delta_u_slope = U_peak / S_w             {prof['delta_u_slope']:.5g}",
-              f"  U_peak = {prof['uh_peak']:.5g}, wall shear rate S_w = {prof['u_wall_slope']:.5g}",
-              f"  delta_T / delta_u_slope                  {bl.get('dT_du', np.nan):.4g}",
-              f"  Re_s = U_peak^2 (Ra/Pr)^(1/2) / S_w      {bl.get('Re_s', np.nan):.5g}",
-              f"  Re_tau = (1/2) S_w^(1/2) (Ra/Pr)^(1/4)   {bl.get('Re_tau', np.nan):.5g}   (h = H/2)",
-              f"  Re_tau Pr                                {bl.get('Re_tau_Pr', np.nan):.4g}",
-              f"  Re from the profiles                     {prof['Re_rms']:.6g}"]
+              *([f"  delta_u (peak of u_h,rms)                {prof['delta_u']:.5g}",
+                 f"  delta_u_slope = U_peak / S_w             {prof['delta_u_slope']:.5g}",
+                 f"  U_peak = {prof['uh_peak']:.5g}, wall shear rate S_w = {prof['u_wall_slope']:.5g}",
+                 f"  delta_T / delta_u_slope                  {bl.get('dT_du', np.nan):.4g}",
+                 f"  Re_s = U_peak^2 (Ra/Pr)^(1/2) / S_w      {bl.get('Re_s', np.nan):.5g}",
+                 f"  Re_tau = (1/2) S_w^(1/2) (Ra/Pr)^(1/4)   {bl.get('Re_tau', np.nan):.5g}   (h = H/2)",
+                 f"  Re_tau Pr                                {bl.get('Re_tau_Pr', np.nan):.4g}",
+                 f"  Re from the profiles                     {prof['Re_rms']:.6g}"]
+                if "delta_u" in prof else
+                ["  horizontal-velocity layers: not available (this v2 run wrote no <v^2> profile)"])]
     L += [LINE, f"Integrity: {verd} (integrity.txt)"]
     return L
 
@@ -629,8 +639,9 @@ def write(run: Path, res: dict | None = None, series: dict | None = None, prof: 
         if fig is not None:
             fig.savefig(out / "resources.pdf")
             plt.close(fig)
-    for name in OBSOLETE:
-        (out / name).unlink(missing_ok=True)
+    if res.get("format") != "v2":   # a v2 run's info.txt is the old scripts' record: keep it
+        for name in OBSOLETE:
+            (out / name).unlink(missing_ok=True)
     return verd
 
 

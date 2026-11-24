@@ -28,6 +28,16 @@ profiles in $z$ on the dealiased Chebyshev grid, attached as a dimension scale):
 | `avg_T_sq` | $\langle T^2\rangle_h$ |
 | `havg_wT` | $\langle wT\rangle_h$ |
 
+Runs made with the Dedalus v2 scripts ({ref}`v2-runs`) have only
+`analysis/<prefix>analysis_s<N>.h5` (sometimes with a merged `analysis.h5`, which is
+ignored when set files exist), written every 100 iterations. `avg_wT` and `avg_K` there are
+running time integrals $\int_0^t\langle w T_\text{tot}\rangle\,dt'$ and
+$\int_0^t\langle\lvert\boldsymbol u\rvert^2\rangle\,dt'$; `avg_T`, `avg_T_sq`, `avg_u_sq`,
+`avg_v_sq` (fixed-timestep script only) and `avg_w_sq` are running time integrals of
+horizontal-average profiles at scale 1 with $z \in [-1/2, 1/2]$, of the deviation
+$T = T_\text{tot} - (1/2 - z)$ from the conduction profile; `h_avg_K` is their kinetic-energy
+sum. The other tasks are point values at the origin. See {mod}`rbc.legacy`.
+
 `state/state_s<N>.h5` (+ folder of process files in `virtual` mode): the full solution,
 in coefficient space by default; one write per set.
 
@@ -82,12 +92,13 @@ you have looked.
 
 `outputs/nusselt.json`, from {func}`rbc.analysis.nusselt.compute`:
 `Ra`, `Pr`, the window (`t_start`, `t_end`, `t0`, `t1`, `T_avg`, `n_samples`), `t0_mser`,
-`criteria`, `convergence_qoi`; per identity (`avg_wT`, `avg_grad_T_sq`, and
+`criteria`, `convergence_qoi` (the identities checked: ⟨wT⟩ alone for a v2 run), `format`
+(`v2` or `v3`); per identity (`avg_wT`, `avg_grad_T_sq` unless a v2 run, and
 `avg_vorticity_sq` if it was written) and for `Re`:
 the value, `sections`, `spread_pct`, `se` (overlapping batch means), `se_nbm` (ordinary
 batch means), `n_blocks`, `block_len`,
 `block_r1`, `se_rel_uncertainty`, `se_tau`, `tau_int`, `n_eff`, `rel_se`, `p_sections`,
-`drift_pct`, `drift_z`; `Nu`, `Nu_se`, `qoi_spread_pct`, `vort_diff_pct`, `converged`,
+`drift_pct`, `drift_z`; `Nu`, `Nu_se`, `qoi_spread_pct` (NaN for a v2 run), `vort_diff_pct`, `converged`,
 `converged_stat`; and `plates` (`Nu_bot`, `Nu_top`, `imbalance_pct`, `imbalance_z`) when the
 plate-flux computation is on (currently off).
 
@@ -109,8 +120,8 @@ module is run alone): the per-direction decades and their errors, the
 scale tests, grid spacings, node counts and the run's configuration.
 
 `<Ra>/<Pr>/outputs/variants.json` (and `variants.txt`, `variants.pdf`), from
-{func}`rbc.analysis.variants.run`: per run `B_res`, `B_dt`, `B_sys` and where each came
-from; every pair compared.
+{func}`rbc.analysis.variants.run`: per run `B_res`, `B_dt`, `B_code` (v2 against v3 on the
+same grid; not part of `B_sys`), `B_sys` and where each came from; every pair compared.
 
 Other figures: `cumulative_spectra_velocity.pdf`, `cumulative_spectra_temperature.pdf`,
 `decades_timeseries.pdf`; in the parameter folder, `outputs/spectra_compare.pdf`; renders

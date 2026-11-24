@@ -27,7 +27,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from rbc.io import set_files
+from rbc.io import set_files, set_number
 
 
 def readable(path: Path) -> np.ndarray | None:
@@ -156,9 +156,9 @@ def keep_and_prune(run: Path, keep: int, prune: bool) -> list[Path]:
     link = run / "restart" / "restart.h5"
     protect = {link.resolve()} if link.exists() else set()
     if prune:
-        oldest_kept = min(int(p.stem.rsplit("_s", 1)[1]) for p in good)
+        oldest_kept = min(set_number(p) for p in good)
         for p in sets:
-            if int(p.stem.rsplit("_s", 1)[1]) < oldest_kept and p.resolve() not in protect:
+            if set_number(p) < oldest_kept and p.resolve() not in protect:
                 shutil.rmtree(p.with_suffix(""), ignore_errors=True)
                 p.unlink(missing_ok=True)
                 print(f"pruned {p.name}", file=sys.stderr)

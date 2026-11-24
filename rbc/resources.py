@@ -89,7 +89,7 @@ def segments(run: Path, folder: str = "analysis") -> pd.DataFrame:
                 ts = sc["timestep"][:] if "timestep" in sc else np.full(t.size, np.nan)
         except OSError:
             continue
-        rows.append(dict(set=int(f.stem.rsplit("_s", 1)[1]), t0=float(t[0]), t1=float(t[-1]),
+        rows.append(dict(set=io.set_number(f), t0=float(t[0]), t1=float(t[-1]),
                          iter0=int(it[0]), iter1=int(it[-1]), writes=int(t.size),
                          wall_s=float(np.nanmax(wt)) if np.isfinite(wt).any() else np.nan,
                          dt_mean=float(np.nanmean(ts)) if np.isfinite(ts).any() else np.nan,

@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from rbc.naming import SAFETY_RE, STEPPER_RE
+from rbc.naming import CODE_RE, SAFETY_RE, STEPPER_RE
 
 #: Slices are labelled by their Pr at Ra = 10**RA_REF.
 RA_REF = 5.0
@@ -133,7 +133,8 @@ def parse_label(res: str) -> dict:
     * ``192_Gam2_2``: N_z = 192, N_x = N_y = 2 N_z (not written), Γ = (2, 2);
     * ``192_384_Gam2_2``: N_x = N_y = 384 given explicitly;
     * ``192_Gam2_2_rk443``: the RK443 timestepper instead of the default;
-    * ``192_Gam2_2_safety2``: the CFL safety factor divided by 2.
+    * ``192_Gam2_2_safety2``: the CFL safety factor divided by 2;
+    * ``48_Gam2_2_v2``: made with the Dedalus v2 scripts (:mod:`rbc.legacy`).
 
     The suffixes may come in any order. Labels without ``Gam`` (``288_512``) give N_z and
     N_x from their first two numbers. Any other suffix is kept in ``tags``.
@@ -147,7 +148,8 @@ def parse_label(res: str) -> dict:
     -------
     dict
         ``nz``, ``nx`` (None unless written), ``stepper`` (upper case, None if not in the
-        label), ``safety_div`` (None if not in the label), ``tags`` (other suffixes),
+        label), ``safety_div`` (None if not in the label), ``code`` (``"v2"`` or ``"v3"``),
+        ``tags`` (other suffixes),
         ``variant`` (the suffixes joined by ``_``, ``""`` for a baseline run) and
         ``base`` (the label without them).
     """
@@ -156,21 +158,24 @@ def parse_label(res: str) -> dict:
     if gam is None:
         nums = [int(t) for t in tokens if t.isdigit()]
         return dict(nz=nums[0] if nums else None, nx=nums[1] if len(nums) > 1 else None,
-                    stepper=None, safety_div=None, tags=[], variant="", base=res)
+                    stepper=None, safety_div=None, code="v3", tags=[], variant="", base=res)
     head = [int(t) for t in tokens[:gam] if t.isdigit()]
     n_box = 2 if gam + 1 < len(tokens) and tokens[gam + 1].replace(".", "").isdigit() else 1
     suffix = tokens[gam + n_box:]
     stepper = safety = None
+    code = "v3"
     tags = []
     for t in suffix:
         if STEPPER_RE.match(t):
             stepper = t.upper()
         elif (m := SAFETY_RE.match(t)):
             safety = float(m["div"].replace("p", "."))
+        elif CODE_RE.match(t):
+            code = t.lower()
         else:
             tags.append(t)
     return dict(nz=head[0] if head else None, nx=head[1] if len(head) > 1 else None,
-                stepper=stepper, safety_div=safety, tags=tags, variant="_".join(suffix),
+                stepper=stepper, safety_div=safety, code=code, tags=tags, variant="_".join(suffix),
                 base="_".join(tokens[:gam + n_box]))
 
 
@@ -250,7 +255,7 @@ def run_config(run) -> dict:
     -------
     dict
         ``nz``, ``nx``, ``stepper``, ``safety`` (the CFL safety factor, None if unknown),
-        ``safety_div`` and ``variant`` from the label, and ``mismatch`` (list of str).
+        ``safety_div``, ``code`` and ``variant`` from the label, and ``mismatch`` (list of str).
     """
     lab = parse_run_path(run) or parse_label(Path(run).name)
     prm = read_params(run)
@@ -267,7 +272,7 @@ def run_config(run) -> dict:
     if lab["stepper"] and lab["stepper"] != stepper:
         mismatch.append(f"label stepper {lab['stepper']} but params.conf STEPPER {stepper}")
     return dict(nz=nz, nx=nx, stepper=stepper, safety=safety, safety_div=lab["safety_div"],
-                variant=lab["variant"], mismatch=mismatch)
+                code=lab.get("code", "v3"), variant=lab["variant"], mismatch=mismatch)
 
 
 def load_cases(path: Path | str = CASES_CSV, dim: int | None = None) -> pd.DataFrame:
