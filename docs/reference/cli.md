@@ -146,6 +146,18 @@ Compare the runs of one (Ra, Pr) and bound the systematic error of Nu. See {ref}
 :prog: python -m rbc.analysis.variants
 ```
 
+(cli-rbc-cases)=
+### `rbc.cases`
+
+`status`: one line per point (registry, study, production run, convergence, criteria).
+See {ref}`results-columns`.
+
+```{argparse}
+:module: rbc.cases
+:func: get_parser
+:prog: python -m rbc.cases
+```
+
 (cli-rbc-analysis-criteria)=
 ### `rbc.analysis.criteria`
 

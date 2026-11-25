@@ -9,14 +9,20 @@ Steps, each skipped if its output is newer than its data (unless ``--recalculate
 
 1. ``outputs/nusselt.json`` (:mod:`rbc.analysis.nusselt`) over the window starting at
    ``--t0``, else at AVG_TIME from the run's ``params.conf`` (a time, or ``auto`` for
-   MSER-5), else (no ``params.conf``, or no AVG_TIME in it) at the MSER-5 estimate;
+   MSER-5), else (no ``params.conf``, or no AVG_TIME in it) at the MSER-5 estimate. The
+   request is recorded as ``t0_request``; a different request (an edited AVG_TIME), or a
+   file without one (written before it was recorded), makes the step and all after it stale;
 2. ``outputs/profiles.json`` and ``profiles.npz`` (:mod:`rbc.analysis.profiles`; from
-   ``horizontal_analysis/``, or from ``analysis/`` for a Dedalus v2 run);
+   ``horizontal_analysis/``, or from ``analysis/`` for a Dedalus v2 run or an early v3 run
+   that wrote its profiles there);
 3. ``outputs/spectra.json`` and the cumulative spectra figures (:mod:`rbc.spectra.cumulative`);
 4. ``outputs/resolution.json`` (:mod:`rbc.analysis.resolution`);
 5. the reports ``observables``, ``integrity`` and ``resources`` (``.txt``, and ``.pdf``
    unless ``--no-plots``; :mod:`rbc.analysis.report`), whenever a step above ran or a
-   report is missing.
+   report is missing;
+6. with the reports, ``outputs/criteria.txt``: the run against the bars of the last
+   ``criteria.json`` at the top of the tree (:func:`rbc.analysis.criteria.write_run`), its
+   verdict as the last line of ``integrity.txt``. :mod:`rbc.collect` rewrites both with new bars.
 
 Steps 2-4 use the window start that step 1 chose. A run without profiles in that window
 keeps its Nu; only the boundary-layer numbers are left out. Steps 3 and 4 need spectra
@@ -76,6 +82,31 @@ def stale(out: Path, data_dir: Path) -> bool:
     return newest > out.stat().st_mtime
 
 
+def request_changed(out: Path, t0) -> bool:
+    """True if ``nusselt.json`` was computed for a different window request than ``t0``.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        ``nusselt.json``.
+    t0 : float or "auto"
+        The request now.
+
+    Returns
+    -------
+    bool
+        Also True for a file that records no request (written before requests were kept).
+    """
+    if not out.exists():
+        return True
+    rq = json.loads(out.read_text()).get("t0_request", "missing")
+    if rq == "missing":
+        return True
+    if isinstance(rq, str) or isinstance(t0, str):
+        return str(rq) != str(t0)
+    return not np.isclose(float(rq), float(t0))
+
+
 def newer(a: Path, b: Path) -> bool:
     """True if ``a`` exists and is newer than ``b`` (or ``b`` is missing).
 
@@ -117,6 +148,7 @@ def process(run: Path, recalc: bool = False, t0=None, plots: bool = True) -> lis
     list of str
         What was done (for the log); ``"report: <verdict>"`` last if the reports were written.
     """
+    from rbc import cases as rc
     from rbc.analysis import nusselt, profiles, report
 
     run = Path(run)
@@ -124,8 +156,9 @@ def process(run: Path, recalc: bool = False, t0=None, plots: bool = True) -> lis
     out.mkdir(exist_ok=True)
     t0 = avg_time(run) if t0 is None else t0
     log, res, series, prof, resol = [], None, None, None, None
-    if recalc or stale(out / "nusselt.json", run / "analysis"):
+    if recalc or stale(out / "nusselt.json", run / "analysis") or request_changed(out / "nusselt.json", t0):
         res, series = nusselt.compute(run, t0)
+        res["t0_request"] = t0
         (out / "nusselt.json").write_text(json.dumps(res, indent=1))
         log.append("nusselt")
     t_win = json.loads((out / "nusselt.json").read_text())["t0"]
@@ -160,6 +193,12 @@ def process(run: Path, recalc: bool = False, t0=None, plots: bool = True) -> lis
         log.append("resolution")
     if log or not (out / "integrity.txt").exists() or newer(out / "nusselt.json", out / "integrity.txt"):
         verd = report.write(run, res, series, prof, resol, plots)
+        if rc.parse_run_path(run):
+            from rbc.analysis import criteria
+            try:
+                criteria.write_run(run)
+            except Exception as e:  # the criteria are a summary; never fail the analysis for them
+                criteria.sync_integrity(out, f"-, criteria not written ({type(e).__name__}: {e})")
         log.append(f"report: {verd}")
     return log
 

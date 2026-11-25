@@ -312,9 +312,11 @@ is itself known to about 24% or better.
 ```{admonition} Status
 :class: important
 
-This rule is computed for every run but does not yet replace the original one:
-`converged` (thirds within 1%) still decides which run is the production run. Switch
-once it has been checked against existing runs and agreed with David.
+This rule decides whether a run counts as converged everywhere: the production run,
+the `cases.csv` check, the pairs of {mod}`rbc.analysis.variants` and the resolution
+criteria ({func}`rbc.cases.is_converged`). The original thirds-within-1% rule
+(`converged`) is still computed and reported; a run that passes `converged_stat` but fails
+it is flagged in `integrity.txt` and by {mod}`rbc.collect`.
 ```
 
 (transient)=

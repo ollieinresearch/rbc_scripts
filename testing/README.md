@@ -1,5 +1,10 @@
 # Resolution testing
 
+> **Diagnostic only.** The resolution criteria in use are those of
+> `rbc.analysis.criteria` (bars from the studies marked in `cases.csv`, run by
+> `rbc.collect`; see the Resolution theory page). These scripts are an earlier, separate
+> calibration kept for comparison; their thresholds and verdicts decide nothing.
+
 Scripts for testing how well Nu is resolved, kept out of the main `rbc` package until
 they are validated. Run them from the repository root (`python -m testing.<module>`);
 they only read `outputs/nusselt.json`, `outputs/resolution.json` (optional) and

@@ -10,8 +10,15 @@ python -m rbc.analysis.pipeline RUN --t0 auto --recalculate
 ```
 
 Without `--recalculate`, steps whose output is newer than their data are skipped; that is
-what {mod}`rbc.collect` does for every run of the tree. Each step can also be run alone, as
-below.
+what {mod}`rbc.collect` does for every run of the tree. A changed AVG_TIME also counts:
+`nusselt.json` records the window request it was computed for (`t0_request`), and a
+different request, or a file written before requests were recorded, redoes the Nusselt
+step and everything after it. Other changes (new analysis code) still need
+`--recalculate`. Each step can also be run alone, as below.
+
+Last, the run is compared with the resolution criteria of the last `collect`
+(`outputs/criteria.txt`, its verdict as the last line of `integrity.txt`;
+{ref}`resolution-criteria`).
 
 (reports)=
 ## The three reports
@@ -73,7 +80,8 @@ reads `analysis/` and writes `outputs/nusselt.json`:
   ones for comparison), autocorrelation
   time, effective samples, the section and trend tests, and the correlation of
   neighbouring block means;
-- `converged` (the original section rule) and `converged_stat` (the statistical rule).
+- `converged` (the original section rule, reported and flagged) and `converged_stat` (the
+  statistical rule, which decides whether the run counts as converged).
 
 `--t0` is the start of the averaging window: a time, or `auto` for the MSER-5 estimate of
 the end of the initial transient. `integrity.pdf` shows the scan of the mean against the
@@ -138,10 +146,11 @@ difference of each pair with its uncertainty, and the systematic bound of each r
 are listed as not used. {mod}`rbc.collect` (and so `analyse.sh`) runs it for every
 parameter folder; the post job does not, since it looks at one run only.
 
-After the folders, {mod}`rbc.collect` sets the resolution criteria from the studies and
-writes `criteria.txt` next to `results.csv`: the bars, which study sets each, the flagged
-studies and every production run's margin ({ref}`resolution-criteria`). To read them from an
-existing table without collecting again:
+After the folders, {mod}`rbc.collect` sets the resolution criteria from the studies
+(the points marked `res_check`) and writes `criteria.txt` next to `results.csv`: the bars,
+which study sets each, the flagged and unusable studies, and every production run's margin
+and smallest grid; and `outputs/criteria.txt` in every run ({ref}`resolution-criteria`). To
+redo them from an existing table without collecting again:
 
 ```bash
 python -m rbc.analysis.criteria --results results.csv

@@ -68,10 +68,11 @@ results.csv
 production run
   The run used for a parameter point's results when there are several resolutions: among
   baseline runs (no timestepper or safety suffix), the one pinned by `nz` in `cases.csv`,
-  else the finest converged one.
+  else the finest converged one (`converged_stat`).
 
 res_check
-  Column of `cases.csv`: 1 where a resolution study was done (drawn as a star).
+  Column of `cases.csv`: 1 where a resolution study was done (drawn as a star). Only these
+  points set the resolution criteria.
 
 resolution study
   Several runs of the same (Ra, Pr) at increasing resolution, to measure how Nu converges.

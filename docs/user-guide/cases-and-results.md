@@ -18,7 +18,7 @@ dim, log_ra, log_pr, status,   res_check, nz, notes
 | `dim` | 3 (2 for the earlier two-dimensional runs) |
 | `log_ra`, `log_pr` | $\log_{10} Ra$ and $\log_{10} Pr$, multiples of 0.5 |
 | `status` | `finished`, `running` or `planned` |
-| `res_check` | 1 if a {term}`resolution study` was done at this point |
+| `res_check` | 1 if this point is a {term}`resolution study`: only these set the resolution criteria ({ref}`resolution-criteria`) |
 | `nz` | optional: pins the {term}`production run` to this $N_z$ |
 | `notes` | free text |
 
@@ -80,8 +80,21 @@ can still change, so these figures are previews, not results.
 ### Production runs
 
 Where a point has several resolutions, one row is flagged `production`: the $N_z$ pinned in
-`cases.csv`, else the finest run marked `converged`, else the finest run. Figures use
-production rows unless they need all of them (the resolution study).
+`cases.csv`, else the finest converged run (`converged_stat`), else the finest run. Figures
+use production rows unless they need all of them (the resolution study).
+
+`cases.csv` is never written by a script. {mod}`rbc.collect` prints the points it found
+results for but that have no row, as lines ready to paste (status `finished` if the
+production run is converged, else `running`); until a point has a row it is in no figure.
+To see every point at once:
+
+```bash
+python -m rbc.cases status --results $SCRATCH/ollie_rb_data/3d/results.csv
+```
+
+prints, per point, the `cases.csv` status, whether it is a study, the production run,
+`converged_stat`, the thirds check, the criteria verdict, margin and smallest grid, and the
+study's flags.
 
 ### One tree
 
@@ -141,11 +154,11 @@ resolution figures, which need columns this file does not have.
 | `Nu_plates`, `plate_imbalance_z` | mean of the two plate fluxes; their difference in standard errors (only when the plate-flux computation is on; it is currently off) |
 | `section_spread_pct`, `qoi_spread_pct` | largest spread of $Nu-1$ over thirds of the window, and between $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (%) |
 | `vort_diff_pct` | $Nu-1$ from the vorticity identity minus that from $\langle wT\rangle$, in % (resolution diagnostic, not a convergence check) |
-| `converged` | sections within 1% for $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (the original rule) |
+| `converged` | sections within 1% for $\langle wT\rangle$ and $\langle\lvert\nabla T\rvert^2\rangle$ (the original rule; reported, flagged when it disagrees) |
 | `Nu_se_tau`, `tau_int`, `n_eff` | standard error from the autocorrelation time (for comparison only, {ref}`why-batch-means`), the time itself, effective samples |
 | `p_sections`, `drift_z` | section test and trend over the window (worse of the two checked identities) |
 | `t0_mser` | MSER-5 estimate of the end of the transient |
-| `converged_stat` | the statistical rule ({doc}`../theory/convergence`) |
+| `converged_stat` | the statistical rule, which decides whether the run counts as converged ({doc}`../theory/convergence`) |
 | `Re`, `Re_se`, `Re_rms` | Reynolds number from the volume average and from the profiles |
 | `delta_T`, `delta_T_rms`, `delta_u`, `delta_u_slope` | boundary-layer thicknesses ({doc}`../theory/boundary-layers`) |
 | `n_delta_*` | Chebyshev nodes inside each layer (vertical only) |
@@ -155,7 +168,10 @@ resolution figures, which need columns this file does not have.
 | `Dmin_<field>_<panel>` | smallest decades of any single write |
 | `D_<field>_<dir>`, `Dse_*`, `Dk2_*`, `pileup_*` | per direction `x`, `y`, `z`, `meanz`: decades, bootstrap standard error, derivative-weighted decades, pile-up ({mod}`rbc.analysis.resolution`) |
 | `D_run`, `D_run_at`, `D_run_se`, `screen` | smallest of the x, y, z decades, where, its standard error; screening verdict (`pass`, `within 2 SE`, `below`, `pile-up`) |
-| `eta`, `eta_T`, `kmax_eta_<dir>`, `kmax_etaT_<dir>` | Kolmogorov and thermal scales, and $\pi\eta/\Delta$ per direction |
+| `eta`, `eta_T`, `kmax_eta_<dir>`, `kmax_etaT_<dir>` | Kolmogorov and thermal scales, and $\pi\eta/\Delta$ per direction, from Nu and the grid (every run, spectra or not) |
+| `Lx`, `Ly` | box size: `LX`, `LY` in `params.conf`, else from the label (`Gam2_2`) |
+| `crit_<measure>`, `crit_margin`, `crit_limit`, `crit_pass` | each resolution measure over its bar, the smallest ratio, which measure, and whether it is at least 1 ({ref}`resolution-criteria`) |
+| `crit_nz_min`, `crit_nz_by`, `crit_nx_min` | smallest grid meeting every bar at this run's Nu and $\delta_u$, and the measure that sets $N_z$ |
 | `dx`, `dy`, `dz`, `dz_wall` | largest grid spacings; first Chebyshev node from the wall |
 | `B_res`, `B_dt`, `B_sys`, `B_res_vs`, `B_dt_vs` | systematic bounds on Nu from resolution and timestep pairs, and the run each came from ({mod}`rbc.analysis.variants`) |
 | `B_code`, `B_code_vs` | difference bound between a v2 run and the v3 run on the same grid, and the other run; reported, not part of `B_sys` |

@@ -206,6 +206,10 @@ def row(run: Path) -> dict:
             r[k] = hist.pop(k)
         hist.pop(k, None)
     r.update(hist)
+    r["Lx"], r["Ly"] = criteria.box(run)
+    if nu:
+        r.update(criteria.scales(p["dim"], nu.get("Ra", 10.0 ** p["log_ra"]), nu.get("Pr", 10.0 ** p["log_pr"]),
+                                 nu["Nu"], r["nz"], r["nx"] or 2 * r["nz"], r["Lx"], r["Ly"]))
     return r
 
 
@@ -270,7 +274,8 @@ def mark_production(df: pd.DataFrame, cases: pd.DataFrame | None) -> pd.DataFram
     Only baseline runs (no timestepper, safety or ``_v2`` suffix in the label) are
     candidates unless a point has none, so a Dedalus v2 run is used only where it is the
     only data. The run with the ``nz`` pinned in ``cases.csv`` wins; else
-    the finest (``nz``, then ``nx``) run marked converged; else the finest run.
+    the finest (``nz``, then ``nx``) converged run (``converged_stat``,
+    :func:`rbc.cases.is_converged`); else the finest run.
 
     Parameters
     ----------
@@ -297,14 +302,18 @@ def mark_production(df: pd.DataFrame, cases: pd.DataFrame | None) -> pd.DataFram
         if key in pinned and (g["nz"] == pinned[key]).any():
             idx = g.index[g["nz"] == pinned[key]][0]
         else:
-            ok = g[g.get("converged", pd.Series(False, index=g.index)).fillna(False).astype(bool)]
+            ok = g[g.apply(rc.is_converged, axis=1)] if len(g) else g
             idx = (ok if len(ok) else g).sort_values(["nz", "nx"]).index[-1]
         df.loc[idx, "production"] = True
     return df
 
 
 def report(df: pd.DataFrame, cases: pd.DataFrame) -> None:
-    """Print disagreements between ``cases.csv`` statuses and the collected results.
+    """Print disagreements between ``cases.csv`` and the collected results.
+
+    Statuses that disagree with convergence (``converged_stat``), points with results but
+    no row in ``cases.csv`` (with lines to paste, :func:`rbc.cases.missing_rows`), and runs
+    that pass ``converged_stat`` but fail the thirds-within-1% check.
 
     Parameters
     ----------
@@ -313,6 +322,16 @@ def report(df: pd.DataFrame, cases: pd.DataFrame) -> None:
     cases : pandas.DataFrame
         The registry.
     """
+    one = df["converged"].map(lambda v: str(v).lower() == "false") if "converged" in df else pd.Series(False, index=df.index)
+    split = df[df.apply(rc.is_converged, axis=1) & one]
+    if len(split):
+        print("  converged_stat passes but the thirds-within-1% check fails: "
+              + ", ".join(f"{r['log_ra']:g},{r['log_pr']:g}/{r['label']}" for _, r in split.iterrows()))
+    miss = rc.missing_rows(df, cases)
+    if miss:
+        print("  results but no row in cases.csv (paste into data/cases.csv, then adjust):")
+        for m in miss:
+            print(f"    {m}")
     prod = df[df["production"]]
     have = set(zip(prod["dim"], prod["log_ra"], prod["log_pr"]))
     for _, c in cases[cases["dim"].isin(df["dim"].unique())].iterrows():
@@ -321,7 +340,7 @@ def report(df: pd.DataFrame, cases: pd.DataFrame) -> None:
             print(f"  cases.csv says finished but no results: {key}")
         if c["status"] != "finished" and key in have:
             r = prod[(prod["dim"] == key[0]) & (prod["log_ra"] == key[1]) & (prod["log_pr"] == key[2])].iloc[0]
-            if bool(r.get("converged", False)):
+            if rc.is_converged(r):
                 print(f"  converged results but cases.csv says {c['status']}: {key}")
 
 
@@ -435,7 +454,7 @@ def main(argv=None) -> None:
     new = mark_production(new, cases)
     new = sys_bounds(new).sort_values(["dim", "log_ra", "log_pr", "nz"]).reset_index(drop=True)
     if len(new):
-        new = criteria.run(new, out.parent)
+        new = criteria.run(new, out.parent, cases if cases is not None else rc.load_cases(rc.CASES_CSV))
     for p in write_tables(new, out) + write_tables(running_table(new, cases), out.with_name(f"{out.stem}_running.csv")):
         print(f"wrote {len(new)} rows to {p}")
     if cases is not None:

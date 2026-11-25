@@ -9,6 +9,7 @@ read.
 | File | Role |
 |---|---|
 | `shell/sim_ready.sh` | Run in a new run directory: copies the job script for this cluster, `post.sh`, `submit.sh` and (if absent) `params.conf` into it. |
+| `shell/bench_ready.sh` | Run in a new benchmark folder: copies `params.conf` and `bench.conf` (each only if absent) for {mod}`rbc.bench` ({doc}`../benchmarking`). |
 | `shell/submit.sh` | Run on a login node in the run directory. Makes `jobs/` for the logs, submits the job script for this cluster and queues the run's `post.sh` after it, named `post_<simulation job ID>`. Warns, without stopping, about `PRUNE_HOLD`, an `origin.txt` naming another cluster, and a `post.sh` older than the housekeeping step. |
 | `shell/run_sim.sh` | Job script for Fir, Rorqual and Nibi ({term}`Lustre`): launches with `srun`. |
 | `shell/run_sim_trillium.sh` | Job script for Trillium ({term}`VAST`): launches with `mpirun`, ranks placed per {term}`L3 cache`. |

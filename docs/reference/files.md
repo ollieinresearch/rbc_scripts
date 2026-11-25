@@ -99,7 +99,7 @@ the value, `sections`, `spread_pct`, `se` (overlapping batch means), `se_nbm` (o
 batch means), `n_blocks`, `block_len`,
 `block_r1`, `se_rel_uncertainty`, `se_tau`, `tau_int`, `n_eff`, `rel_se`, `p_sections`,
 `drift_pct`, `drift_z`; `Nu`, `Nu_se`, `qoi_spread_pct` (NaN for a v2 run), `vort_diff_pct`, `converged`,
-`converged_stat`; and `plates` (`Nu_bot`, `Nu_top`, `imbalance_pct`, `imbalance_z`) when the
+`converged_stat`, `t0_request` (the window start asked for: a time or `auto`); and `plates` (`Nu_bot`, `Nu_top`, `imbalance_pct`, `imbalance_z`) when the
 plate-flux computation is on (currently off).
 
 `outputs/profiles.npz`, from {func}`rbc.analysis.profiles.compute`: arrays `z` (centred,
@@ -125,9 +125,14 @@ against v3 on the same grid; not part of `B_sys`), `B_sys` and where each came f
 pair compared, with its `status`; `unused`, the runs left out and why.
 
 `criteria.json` and `criteria.txt` next to `results.csv`, from
-{func}`rbc.analysis.criteria.run`: the tolerance, every study with its runs, verified run,
-values and flag, the bar of each measure and the study that sets it, `r_max_pct` and the
-worst-case exponent biases; the text adds the margin of every production run.
+{func}`rbc.analysis.criteria.run`: when they were written, the tolerance, every study with
+its runs (and safety factors), verified run, values and flags, the designated points that
+are not usable and why, the bar of each measure per dimension and the study that sets it,
+`r_max_pct` and the worst-case exponent biases; the text adds the margin and smallest grid
+of every production run.
+
+`outputs/criteria.txt` in each run, from {func}`rbc.analysis.criteria.run_text`: that run
+against the bars ({ref}`resolution-criteria`). Written by `rbc.collect` and by the post job.
 
 Other figures: `cumulative_spectra_velocity.pdf`, `cumulative_spectra_temperature.pdf`,
 `decades_timeseries.pdf`; in the parameter folder, `outputs/spectra_compare.pdf`; renders

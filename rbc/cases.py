@@ -436,7 +436,7 @@ def load_results(path: Path | str = RESULTS_CSV, dim: int | None = 3, production
     production : bool, optional
         Keep only the production run of each point (see :func:`rbc.collect.mark_production`).
     converged_only : bool, optional
-        Keep only rows with ``converged`` true.
+        Keep only converged rows (:func:`is_converged`).
 
     Returns
     -------
@@ -452,8 +452,8 @@ def load_results(path: Path | str = RESULTS_CSV, dim: int | None = 3, production
         df = df[df["dim"] == dim]
     if production and "production" in df:
         df = df[df["production"].astype(bool)]
-    if converged_only and "converged" in df:
-        df = df[df["converged"].astype(bool)]
+    if converged_only:
+        df = df[df.apply(is_converged, axis=1)] if len(df) else df
     df = df.copy()
     df["Ra"], df["Pr"] = 10.0 ** df["log_ra"], 10.0 ** df["log_pr"]
     if CASES_CSV.exists():
@@ -485,3 +485,143 @@ def require_columns(df: pd.DataFrame, cols, what: str) -> None:
     if missing:
         raise SystemExit(f"{what} needs {', '.join(missing)}, which these results do not have "
                          "(a simple Ra,Pr,Nusselt file only supports the Nu figures)")
+
+def is_converged(r) -> bool:
+    """Whether a run counts as converged: ``converged_stat`` true.
+
+    The thirds-within-1% rule (``converged``) is reported but does not decide. A run whose
+    ``nusselt.json`` predates ``converged_stat`` counts as not converged until it is
+    recomputed.
+
+    Parameters
+    ----------
+    r : dict or pandas.Series
+        A ``results.csv`` row or a ``nusselt.json``.
+
+    Returns
+    -------
+    bool
+    """
+    v = r.get("converged_stat")
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return False
+    return str(v).strip().lower() in ("true", "1", "1.0")
+
+
+def missing_rows(df: pd.DataFrame, cases: pd.DataFrame) -> list[str]:
+    """``cases.csv`` lines for points with production results but no row, ready to paste.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Results rows with ``production``.
+    cases : pandas.DataFrame
+        The registry (:func:`load_cases`).
+
+    Returns
+    -------
+    list of str
+        One line per missing point: status ``finished`` if its production run is converged
+        (:func:`is_converged`), else ``running``; ``res_check`` 0.
+    """
+    have = set(zip(cases["dim"], cases["log_ra"], cases["log_pr"]))
+    prod = df[df["production"].astype(bool)].sort_values(["dim", "log_ra", "log_pr"])
+    out = []
+    for _, r in prod.iterrows():
+        if (r["dim"], r["log_ra"], r["log_pr"]) in have:
+            continue
+        st = "finished" if is_converged(r) else "running"
+        out.append(f"{r['dim']:g},   {r['log_ra']:g},      {r['log_pr']:.1f},    {st + ',':<9} 0,        ,")
+    return out
+
+
+def status_table(results: Path | str = RESULTS_CSV, cases_path: Path | str = CASES_CSV) -> str:
+    """One line per point: registry status, study, production run, convergence and criteria.
+
+    Parameters
+    ----------
+    results : str or pathlib.Path, optional
+        ``results.csv`` (all runs); ``criteria.json`` is read from the same folder.
+    cases_path : str or pathlib.Path, optional
+        ``cases.csv``.
+
+    Returns
+    -------
+    str
+        The table, then the points with results but no row in ``cases.csv`` (as lines to
+        paste) and the registered points without results.
+    """
+    import json
+
+    df = pd.read_csv(results)
+    cases = load_cases(cases_path)
+    cj = Path(results).parent / "criteria.json"
+    flags = {}
+    if cj.exists():
+        rec = json.loads(cj.read_text())
+        for s in rec.get("studies", []):
+            flags[(s["dim"], s["log_ra"], s["log_pr"])] = "; ".join(s.get("flags", []))
+        for point, why in rec.get("unusable", []):
+            k = tuple(float(v) for v in point.split(","))
+            flags[k] = f"not usable: {why}"
+    prod = df[df["production"].astype(bool)]
+    keys = sorted(set(zip(prod["dim"], prod["log_ra"], prod["log_pr"]))
+                  | set(zip(cases["dim"], cases["log_ra"], cases["log_pr"])))
+    g = lambda v, f: "-" if v is None or (isinstance(v, float) and np.isnan(v)) else format(v, f)
+    L = [f"{'dim':>3} {'log Ra':>6} {'log Pr':>6}  {'cases.csv':<17}{'study':<6}{'production run':<20}"
+         f"{'conv':<6}{'1%':<6}{'criteria':<9}{'margin':>7}{'N_z min':>8}{'N_x min':>8}  study flags"]
+    for k in keys:
+        c = cases[(cases["dim"] == k[0]) & (cases["log_ra"] == k[1]) & (cases["log_pr"] == k[2])]
+        p = prod[(prod["dim"] == k[0]) & (prod["log_ra"] == k[1]) & (prod["log_pr"] == k[2])]
+        st = c["status"].iloc[0] if len(c) else "not in cases.csv"
+        study = "yes" if len(c) and bool(c["res_check"].iloc[0]) else ""
+        if len(p):
+            r = p.iloc[0]
+            cp = r.get("crit_pass")
+            crit = "-" if cp is None or pd.isna(cp) else ("pass" if str(cp).lower() == "true" else "FAIL")
+            one = r.get("converged")
+            run = [r["label"], "yes" if is_converged(r) else "no",
+                   "-" if one is None or pd.isna(one) else ("yes" if str(one).lower() == "true" else "no"),
+                   crit, g(r.get("crit_margin"), ".2f"), g(r.get("crit_nz_min"), ".0f"),
+                   g(r.get("crit_nx_min"), ".0f")]
+        else:
+            run = ["(no results)", "", "", "", "", "", ""]
+        L.append(f"{k[0]:>3g} {k[1]:>6g} {k[2]:>6g}  {st:<17}{study:<6}{run[0]:<20}{run[1]:<6}{run[2]:<6}"
+                 f"{run[3]:<9}{run[4]:>7}{run[5]:>8}{run[6]:>8}  {flags.get(k, '')}")
+    miss = missing_rows(df, cases)
+    if miss:
+        L += ["", "Results but no row in cases.csv (paste into data/cases.csv, then adjust):"] + ["  " + m for m in miss]
+    return "\n".join(L) + "\n"
+
+
+def main(argv=None) -> None:
+    """Command line: ``python -m rbc.cases status [--results R] [--cases C]``.
+
+    Parameters
+    ----------
+    argv : list of str, optional
+        Command-line arguments (default: ``sys.argv[1:]``).
+    """
+    a = get_parser().parse_args(argv)
+    print(status_table(a.results, a.cases), end="")
+
+
+def get_parser():
+    """Command-line options of :func:`main`.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+    """
+    import argparse
+
+    p = argparse.ArgumentParser(prog="python -m rbc.cases", description="Status of every point: cases.csv, "
+                                "production run, convergence and resolution criteria.")
+    p.add_argument("command", choices=["status"])
+    p.add_argument("--results", type=Path, default=RESULTS_CSV, help="results.csv (default: top of the run tree)")
+    p.add_argument("--cases", type=Path, default=CASES_CSV, help="cases.csv (default: data/cases.csv)")
+    return p
+
+
+if __name__ == "__main__":
+    main()

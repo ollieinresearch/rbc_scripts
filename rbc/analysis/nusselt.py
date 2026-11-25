@@ -58,8 +58,9 @@ Convergence diagnostics (see the "Statistical convergence" page of the documenta
     mean of Nu_bot - Nu_top over the window divided by its standard error. In a
     steady state it vanishes, since d⟨T⟩/dt = kappa (Nu_bot - Nu_top). Reported only.
 ``converged``
-    the original thirds-within-1% rule; ``converged_stat`` the proposed statistical
-    rule (thresholds in ``CRITERIA``).
+    the original thirds-within-1% rule, reported and flagged when it disagrees;
+    ``converged_stat`` the statistical rule (thresholds in ``CRITERIA``), which decides
+    whether a run counts as converged everywhere (:func:`rbc.cases.is_converged`).
 """
 from __future__ import annotations
 

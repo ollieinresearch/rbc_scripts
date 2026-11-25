@@ -531,7 +531,10 @@ using. The stage 2 node sweep is the next job; its results will follow.
 
 **Commands.** Everything runs from a benchmark folder holding `params.conf` (physics,
 output settings and paths) and `bench.conf` (what to benchmark: the floor resolution,
-timing and memory settings), on a login node:
+timing and memory settings), on a login node. `bash $SCRATCH/rbc_scripts/shell/bench_ready.sh`
+in a new folder copies both templates (each only if absent). The floor resolution can come
+from the resolution criteria: `crit_nz_min` of a first, coarse run at the point
+({ref}`resolution-criteria`).
 
 ```bash
 python -m rbc.bench          # stage 1: shows the plan, asks, submits one job per configuration

@@ -28,7 +28,6 @@ import numpy as np
 
 from rbc import cases as rc
 from rbc import style
-from rbc.analysis.criteria import _converged
 from rbc.spectra import compare
 
 QOI = [("Nu", "o", r"$\langle wT\rangle$"), ("Nu_gradT", "D", r"$\langle|\nabla T|^2\rangle$"),
@@ -49,7 +48,7 @@ def studies(df, min_runs=3):
     Returns
     -------
     dict
-        (log_ra, log_pr) -> rows sorted by N_z, with ``conv`` (:func:`rbc.analysis.criteria._converged`)
+        (log_ra, log_pr) -> rows sorted by N_z, with ``conv`` (:func:`rbc.cases.is_converged`)
         and at least one converged run. ``D_run`` is the one of
         :mod:`rbc.analysis.resolution` (smallest of the x, y and z marginals) where the
         results have it, else the smallest of :data:`D_COLS`. Timestepper and
@@ -60,7 +59,7 @@ def studies(df, min_runs=3):
         df = df[df["variant"].fillna("").astype(str) == ""]
     fallback = df[[c for c in D_COLS if c in df]].min(axis=1)
     df["D_run"] = df["D_run"].fillna(fallback) if "D_run" in df else fallback
-    df["conv"] = df.apply(_converged, axis=1) if len(df) else []
+    df["conv"] = df.apply(rc.is_converged, axis=1) if len(df) else []
     out = {}
     for key, g in df.groupby(["log_ra", "log_pr"]):
         if g["nz"].nunique() < min_runs:

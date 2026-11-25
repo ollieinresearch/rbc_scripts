@@ -130,8 +130,8 @@ most sensitive to under-resolution. Check `converged_stat` and the spectra.
 
 :::{dropdown} `converged` is False although Nu hardly changes when the run continues
 The thirds rule is noisy ({doc}`theory/convergence`): the spread of the thirds is about
-three standard errors and varies a lot from run to run. Check the standard error and
-`converged_stat` instead.
+three standard errors and varies a lot from run to run. It no longer decides anything:
+`converged_stat` does, and a run that passes it but not the thirds rule is only flagged.
 :::
 
 :::{dropdown} Spectra of different resolutions disagree at low mode numbers

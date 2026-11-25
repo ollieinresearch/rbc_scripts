@@ -16,7 +16,11 @@ Only runs that pass the statistical convergence rule (``converged_stat`` in
 The others are listed as not used, with the reason.
 
 Resolution pairs
-    Runs with the same timestepper and safety factor but different (N_z, N_x). Each run
+    Runs with the same timestepper and code version but different (N_z, N_x). Baseline
+    runs (no suffix) are grouped whatever their CFL safety factor: a coarse run whose
+    larger time step adds error still bounds its total error against the finest, and an
+    unknown safety factor (no ``params.conf`` line) would otherwise keep old runs from
+    pairing. Runs with a timestepper or safety suffix form groups of their own. Each run
     is compared with the finest converged run of its group; that run with the next
     coarser one.
 Timestep pairs
@@ -115,8 +119,7 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
     pandas.DataFrame
         One row per run with ``label``, ``path``, ``nz``, ``nx``, ``stepper``,
         ``safety``, ``variant``, ``code``, ``grid`` (N_z N_x N_y), ``cost`` (:func:`cost`), ``mismatch``,
-        ``converged`` (``converged_stat``, else the section rule; True if neither is
-        recorded), Nu and standard error per identity (``Nu_<qoi>``, ``se_<qoi>``) and
+        ``converged`` (``converged_stat``; False if not recorded), Nu and standard error per identity (``Nu_<qoi>``, ``se_<qoi>``) and
         ``D_run`` when the run has ``resolution.json``. Sorted by cost.
     """
     rows = []
@@ -132,7 +135,7 @@ def load_runs(param_dir: Path) -> pd.DataFrame:
         r = dict(label=run.name, path=str(run), nz=nz, nx=nx, ny=ny, stepper=cfg["stepper"],
                  safety=cfg["safety"], variant=cfg["variant"], code=cfg["code"],
                  mismatch="; ".join(cfg["mismatch"]),
-                 converged=nu.get("converged_stat", nu.get("converged")) is not False,
+                 converged=nu.get("converged_stat") is True,
                  grid=float(nz * nx * ny) if nz and nx else np.nan,
                  cost=cost(nz, nx, ny, cfg["stepper"], cfg["safety"]), D_run=res.get("D_run", np.nan),
                  D_run_at=res.get("D_run_at", ""))
@@ -240,7 +243,9 @@ def analyse(df: pd.DataFrame, tol_pct: float = TOL_PCT) -> tuple[pd.DataFrame, l
     ok = df["converged"].astype(bool)
     # map(str), not astype(str): pandas 3 keeps NaN through astype(str), and groupby drops NaN keys
     key_dt = df["stepper"].map(str) + "|" + df["safety"].map(str) + "|" + df["code"].map(str)
-    for _, g in df[ok].groupby(key_dt[ok], sort=False):
+    base_run = df["variant"] == ""
+    key_res = ("base|" + df["stepper"].map(str) + "|" + df["code"].map(str)).where(base_run, key_dt)
+    for _, g in df[ok].groupby(key_res[ok], sort=False):
         g = g[np.isfinite(g["grid"])].sort_values("grid")
         if g["grid"].nunique() < 2:
             continue
@@ -330,7 +335,8 @@ def write_txt(df: pd.DataFrame, pairs: list[dict], unused: list, path: Path, tit
                      f"sigma {p[f'sigma_{q}']:.2g}, z {p[f'z_{q}']:+.1f}, bound {p[f'bound_{q}']:.3g}, "
                      f"{p[f'status_{q}']}")
     if not pairs:
-        L.append("  none: no two converged runs differ only in resolution, timestepper / safety factor or code version")
+        L.append("  none: no two converged runs differ only in resolution (any safety factor), timestepper / safety "
+                 "factor or code version")
     L += ["", "Systematic bounds per run (Nu units, '-' = not measured; B_sys = B_res + B_dt):"]
     for _, r in df.iterrows():
         pct = 100 * r["B_sys"] / (r["Nu_avg_wT"] - 1)

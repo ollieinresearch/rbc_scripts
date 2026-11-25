@@ -333,8 +333,15 @@ def integrity_text(run: Path, res: dict, prof: dict, rs: dict, checks: list, ver
     from rbc.analysis import resolution
 
     L = [f"VERDICT: {verd}", ""] + _header(run, res)
-    L.append(f"Convergence rule (on {' and '.join(res['convergence_qoi'])}; every item must pass)")
-    L += [f"  [{'ok' if ok else 'FAIL'}] {name}: {detail}" for name, ok, detail in rules(res)]
+    stat = res.get("converged_stat")
+    L.append(f"Converged (converged_stat, on {' and '.join(res['convergence_qoi'])}: SE, n_eff, sections and drift "
+             f"must pass): {'yes' if stat else 'no'}")
+    reported = ("thirds", "transient")
+    L += [f"  [{'ok' if ok else 'FAIL'}] {name}: {detail}" + (" (reported; not part of converged_stat)"
+                                                              if name in reported else "")
+          for name, ok, detail in rules(res)]
+    if stat and not res.get("converged", True):
+        L.append("  FLAG: converged_stat passes but the thirds-within-1% check fails")
     L += ["", "Details per identity"]
     for k in nm.QOI:
         if k not in res:

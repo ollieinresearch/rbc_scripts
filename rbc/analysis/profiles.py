@@ -81,15 +81,45 @@ def source(run: Path) -> tuple[Path, bool] | None:
     Returns
     -------
     tuple or None
-        ``(folder, v2)``: ``horizontal_analysis/`` if it has set files, else ``analysis/``
-        of a v2 run (with ``v2`` True); None if the run has no profiles.
+        ``(folder, v2)``: ``horizontal_analysis/`` if it has set files; else ``analysis/`` of
+        a v2 run (with ``v2`` True); else ``analysis/`` of an early v3 run, which wrote its
+        profiles there (:func:`profiles_in`); None if the run has no profiles.
     """
     run = Path(run)
     if io.set_files(run / "horizontal_analysis"):
         return run / "horizontal_analysis", False
     if legacy.is_v2(run / "analysis"):
         return run / "analysis", True
+    if profiles_in(run / "analysis"):
+        return run / "analysis", False
     return None
+
+
+def profiles_in(folder: Path) -> bool:
+    """Whether a file-handler folder holds the profile tasks (:data:`TASKS`) with a z axis.
+
+    Early v3 runs wrote the horizontal averages into ``analysis/`` with the volume
+    averages, and their z grid as the task ``z_an``.
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        File-handler folder.
+
+    Returns
+    -------
+    bool
+        True if its first set with writes has every task of :data:`TASKS` with more than
+        one point in its last axis.
+    """
+    import h5py
+
+    for f in io.set_files(folder):
+        with h5py.File(f, "r") as h:
+            if "tasks" not in h or "scales/sim_time" not in h or not len(h["scales/sim_time"]):
+                continue
+            return all(k in h["tasks"] and h["tasks"][k].shape[-1] > 1 for k in TASKS)
+    return False
 
 
 def compute(run: Path, t0=0.0, t1=np.inf) -> dict:

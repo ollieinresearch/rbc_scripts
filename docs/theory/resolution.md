@@ -161,8 +161,10 @@ thermal boundary layer lives. Its spectrum is reported separately (`D_<field>_me
 
 ## Resolution studies
 
-At selected points (`res_check` in `cases.csv`, stars on the parameter map) the same flow
-is run at several $N_z$. {mod}`rbc.plots.resolution`:
+At the points marked `res_check` in `cases.csv` (stars on the parameter map) the same
+flow is run at several $N_z$. Only these points are studies: a folder that holds several
+resolutions for other reasons (a run found under- or over-resolved and redone) still
+gives `B_res` ({ref}`resolution-error-budget`) but sets no bar. {mod}`rbc.plots.resolution`:
 
 `study`
 : Nu from each identity relative to the finest converged run (`converged_stat`; runs that
@@ -191,9 +193,13 @@ The studies verify resolution at a few points; {mod}`rbc.analysis.criteria` carr
 result to the rest. It is run by {mod}`rbc.collect` and writes `criteria.txt` and
 `criteria.json` next to `results.csv`.
 
-1. **A study** is any point with two or more converged baseline runs at different
-   resolutions. Each coarser converged run is compared with the finest one, on Nu from
-   $\langle wT\rangle$, by the equivalence test of {ref}`resolution-error-budget`.
+1. **A study** is a point marked `res_check` in `cases.csv`. Its runs are the baseline
+   runs (no label suffix) with the timestepper and code version of the finest converged
+   run, whatever their CFL safety factor: a coarse run's larger time step only adds to
+   its error, so agreement still verifies its resolution. Each coarser converged run is
+   compared with the finest one, on Nu from $\langle wT\rangle$, by the equivalence test
+   of {ref}`resolution-error-budget`. A marked point with fewer than two converged
+   resolutions is listed as not usable, with the reason.
 2. **The verified run** of a study is the coarsest run that, together with every
    converged run between it and the finest, is `good` (shown to be within the tolerance).
 3. **Its measures** are taken: nodes in the viscous layer (`n_delta_u_slope`), and
@@ -201,20 +207,44 @@ result to the rest. It is run by {mod}`rbc.collect` and writes `criteria.txt` an
    a physical argument whose definition carries the Ra and Pr dependence, which is what
    lets it transfer between points. Decades are not used: they locate the truncation but
    do not measure its cost (above).
-4. **The bar** of each measure is its largest value over the studies, and
-   `criteria.txt` names the study that sets it. Each run gets `crit_<measure>` (its value
-   over the bar), `crit_margin` (the smallest), `crit_limit` and `crit_pass`.
+4. **The bar** of each measure is its largest value over the studies of the same
+   dimension, and `criteria.txt` names the study that sets it. Each run gets
+   `crit_<measure>` (its value over the bar), `crit_margin` (the smallest), `crit_limit`
+   and `crit_pass`.
+5. **The smallest grid** that meets every bar at the run's own Nu and $\delta_u$ is
+   `crit_nz_min` (with `crit_nz_by`, the measure that sets it) and `crit_nx_min`. With
+   $\eta = (Pr^2/(Ra(Nu-1)))^{1/4}$: horizontally $k_\text{max}\eta = \pi\eta N_x/L$, so
+   $N_x \ge \text{bar}\cdot L/(\pi\eta)$; vertically, the smallest $N_z$ whose largest
+   Gauss–Chebyshev gap (about $\pi/(2N_z)$, at mid-height) gives $k_\text{max}\eta \ge$ bar,
+   and the smallest whose node count inside $\delta_u$ reaches the bar (near a wall the
+   nodes sit at $z_j \approx \pi^2(j+\tfrac12)^2/(4N_z^2)$, so the count is about
+   $(2N_z/\pi)\sqrt{\delta_u}$). Both are found by search on the actual grid, so they match
+   what is tested. A first, coarse run at a new point gives its Nu and $\delta_u$, and so
+   the floor for the benchmark (`RES_FLOOR` in `bench.conf`); rounding to a size the
+   process mesh divides is {mod}`rbc.plan`'s.
 
 The strictest value is used, not that of the nearest study, because (Ra, Pr) has no
 meaningful distance; and not the loosest, which would assume the measure captures
 everything that changes between points. Being at least as resolved as every verified run
 assumes only that the measures do not get easier to satisfy elsewhere.
 
-Two cases are flagged. **All agree**: every coarser run is `good` or `likely good`, so the
-coarsest run tried still agrees and the study's bar may be stricter than needed (a coarser
-run would show where it fails). **None agree**: every coarser run is `likely bad` or `bad`,
-so the finest run is unverified and its values are only a lower bound on what is needed.
-Without a verified run a study uses the finest run's values, marked unverified.
+Three cases are flagged. **All agree**: every coarser run is `good` or `likely good`, so
+the coarsest run tried still agrees and the study's bar may be stricter than needed (a
+coarser run would show where it fails). **None agree**: every coarser run is `likely bad`
+or `bad`, so the finest run is unverified and its values are only a lower bound on what is
+needed. **Needs longer averaging: <run>**: the chain of good runs stops at a run whose
+comparison is too noisy to decide (`likely good` or `likely bad`); averaging that run
+longer is what moves the study on. The rule is not relaxed for it: a noisy run between two
+good ones is not evidence either way. Without a verified run a study uses the finest
+run's values, marked unverified.
+
+Every run gets `outputs/criteria.txt`, the overview of that run: convergence (and the flag
+when `converged_stat` passes but the thirds check fails), whether it is the production
+run, its role in a study at its point, each measure against its bar, the verdict, the
+smallest grid and its systematic bound. {mod}`rbc.collect` writes it for every run; the
+post-processing job rewrites it for its run against the bars of the last `criteria.json`,
+and puts the verdict on the last line of `integrity.txt`. The bars change only when
+`rbc.collect` runs again, and the file names their date.
 
 Nu decides which runs count as verified, but the bars are on resolution measures, because
 an under-resolved run can still give a converged-looking Nu
@@ -265,8 +295,11 @@ limit of `converged_stat` (0.5%) cannot be shown to agree at 1%; a study pair th
 `likely good` needs longer averaging, not a looser tolerance.
 
 Resolution pairs
-: Runs with the same timestepper and safety factor. Each is compared with the finest
-  of its group, which takes the bound from its comparison with the next coarser run. For
+: Baseline runs with the same timestepper and code version, whatever their safety factor
+  (for the reason given under {ref}`resolution-criteria`; it also lets runs whose safety
+  factor is unknown pair with the rest). Runs with a timestepper or safety suffix form
+  groups of their own. Each is compared with the finest of its group, which takes the
+  bound from its comparison with the next coarser run. For
   the finest run this is conservative: with exponential convergence its own error is a
   small fraction of that difference.
 
@@ -327,8 +360,8 @@ matter.
   convergence statistics;
 - `<Ra>/<Pr>/outputs/variants.txt`, `variants.pdf`: every run of one point compared, with
   the bounds;
-- `criteria.txt` (next to `results.csv`): the studies, the bars, `r_max`, and the margin of
-  every production run;
+- `criteria.txt` (next to `results.csv`): the studies, the bars, `r_max`, and the margin and
+  smallest grid of every production run; `outputs/criteria.txt` in each run, its own overview;
 - `<Ra>/<Pr>/outputs/spectra_compare.pdf`: every resolution of one point overlaid. The
   curves should lie on top of each other at low mode numbers and peel off one by one at
   their cutoffs; if they disagree at low mode numbers, those modes are under-resolved in the
