@@ -20,8 +20,8 @@ import traceback
 
 from rbc import cases as rc
 from rbc.plots.common import add_errorbar_arg
-from rbc.plots import (boundary_layers, contour, exponents, fixed, growth_decay, param_grid, pr_decay, reduced,
-                       resolution, scaling)
+from rbc.plots import (boundary_layers, contour, exponent_map, exponents, fixed, growth_decay, param_grid, pr_decay,
+                       reduced, resolution, scaling)
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -63,11 +63,13 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "comp", "--fit", "quadratic"] + res),
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
+            (pr_decay.main, ["--pr-comp", "0.25"] + res),
             (growth_decay.main, [] + res),
             (growth_decay.main, ["--compensated"] + res),
             (reduced.main, [] + res),
             (exponents.main, ["--surface", "2"] + res),
             (contour.main, [] + res),
+            (exponent_map.main, [] + res),
         ]
         print("simple Ra,Pr,Nusselt file: skipping the Re, boundary-layer and resolution figures")
     else:
@@ -80,6 +82,7 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "comp", "--fit", "quadratic"] + res),
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
+            (pr_decay.main, ["--pr-comp", "0.25"] + res),
             (growth_decay.main, [] + res),
             (growth_decay.main, ["--compensated"] + res),
             (growth_decay.main, ["--q", "Re"] + res),
@@ -88,6 +91,8 @@ def main(argv=None) -> None:
             (boundary_layers.main, ["ratio"] + res),
             (resolution.main, ["study"] + res),
             (contour.main, [] + res),
+            (exponent_map.main, [] + res),
+            (exponent_map.main, ["--q", "Re"] + res),
         ]
     bars = {scaling.main, fixed.main, pr_decay.main, growth_decay.main, reduced.main, exponents.main}
     for fn, args in jobs:

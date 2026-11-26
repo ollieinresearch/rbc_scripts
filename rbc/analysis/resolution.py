@@ -19,7 +19,7 @@ Spectral decades, per direction and field
     ``within 2 SE`` if D + 2 SE does, and ``below`` otherwise. The horizontal-mean
     profiles (the mean boundary layers, Chebyshev in z) are reported the same way.
 Derivative-weighted decades ``Dk2``
-    Decades of n² E(n). ⟨|∇T|²⟩ and ⟨|ω|²⟩ are sums of squared derivatives, so their
+    Decades of n² E(n). ``⟨|∇T|²⟩`` and ``⟨|ω|²⟩`` are sums of squared derivatives, so their
     truncation error follows k² E rather than E. In x and y this is exact (a derivative
     multiplies a Fourier coefficient by its wavenumber). In z it is a proxy: with
     ζ = cos θ, T_n = cos(nθ), so n² E(n) is the spectrum of sin θ ∂f/∂ζ.

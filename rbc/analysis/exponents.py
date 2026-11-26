@@ -37,7 +37,7 @@ Errors in L: sL = sQ / (Q ln 10), with sQ the standard error of the time mean of
 Systematic errors: bL = B / (Q ln 10), with B the bound ``Nu_sys`` on the bias of Nu
 from resolution and timestepping (:mod:`rbc.analysis.variants`; none for Re). Every
 estimator here is linear in the L values, value = Σ g_i L_i, so a bias of at most bL_i in
-each L moves it by at most ``sys`` = Σ |g_i| bL_i. This holds whatever the biases'
+each L moves it by at most ``sys = Σ |g_i| bL_i``. This holds whatever the biases'
 signs and correlations, which are unknown (runs at neighbouring points share resolution
 choices, so their biases need not be independent). ``sys`` is NaN if any point it uses
 has no bound. Statistical errors (``err``) and ``sys`` are reported separately; the fits
@@ -185,7 +185,7 @@ def fit_map(t, w, deg) -> np.ndarray:
 
 
 def propagate_sys(M, b) -> np.ndarray:
-    """Worst-case bound of linear estimators: Σ |M_ij| b_j.
+    """Worst-case bound of linear estimators: ``Σ |M_ij| b_j``.
 
     Parameters
     ----------

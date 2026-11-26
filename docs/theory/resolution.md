@@ -167,8 +167,12 @@ resolutions for other reasons (a run found under- or over-resolved and redone) s
 gives `B_res` ({ref}`resolution-error-budget`) but sets no bar. {mod}`rbc.plots.resolution`:
 
 `study`
-: Nu from each identity relative to the finest converged run (`converged_stat`; runs that
-  are not converged are drawn hollow), and the decades, against $N_z$. Nu from
+: $(Nu-1)/(Nu_\infty-1)$ from each identity, with $Nu_\infty$ from the finest converged
+  run (`converged_stat`; runs that are not converged are drawn faint), and the decades,
+  against $N_z$. With `criteria.json` present it draws one row per study, with the
+  verified run and the dividing line named in the title, a vertical line on the left edge
+  of the verified run's marker (that run and everything to its right count as resolved)
+  and a ±1% band. Nu from
   $\langle wT\rangle$ usually converges first; the vorticity identity last.
 
 `decades`

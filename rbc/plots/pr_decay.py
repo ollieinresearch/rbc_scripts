@@ -7,17 +7,23 @@ lower panel is the local exponent of that decay,
     alpha_local = d log(Nu-1) / d log Pr,
 
 from two-point secants between neighbouring Pr at each Ra (drawn at their geometric
-midpoint). Horizontal guides mark the Pr exponents of the low-Pr regimes of
-Grossmann & Lohse (2001, table I): I_l (Nu ~ Ra^1/4 Pr^1/8), II_l (Ra^1/5 Pr^1/5) and
-IV_l (Ra^1/2 Pr^1/2, the same Pr exponent as the low-Pr ultimate sub-regime of Shishkina
-& Lohse). A curve whose local exponent climbs past every guide as Pr falls is leaving
-these turbulent regimes altogether: Nu - 1 is heading to 0, as convection weakens.
+midpoint). Horizontal guides at 1/4, 1/3 and 1/2, the last being the Pr exponent of
+regime IV_l of Grossmann & Lohse (2001, table I; Nu ~ Ra^1/2 Pr^1/2, the same Pr exponent
+as the low-Pr ultimate sub-regime of Shishkina & Lohse). A curve whose local exponent
+climbs past every guide as Pr falls is leaving the turbulent regimes altogether: Nu - 1
+is heading to 0, as convection weakens.
+
+``--pr-comp c`` compensates the upper panel for display: each curve is multiplied by
+(Pr / Pr_ref)^(-c), so its slope is alpha - c and a curve with alpha = c is flat; the
+lower panel always shows alpha itself. :mod:`rbc.plots.all` draws it without
+compensation and with c = 1/4.
 
 A Ra without a run at the reference Pr is left out (and listed); nothing is extrapolated.
 Usage::
 
     python -m rbc.plots.pr_decay
     python -m rbc.plots.pr_decay --ref-pr -0.5 --guides 0.2 0.5
+    python -m rbc.plots.pr_decay --pr-comp 0.25          # compensated by Pr^(-1/4)
     python -m rbc.plots.pr_decay --results nusselt.csv          # a simple Ra,Pr,Nusselt file
     python -m rbc.plots.pr_decay --errorbars none
 
@@ -38,8 +44,8 @@ from rbc import style
 from rbc.plots.common import add_errorbar_arg, decade_ticks, errorbar, plain_log_y, sys_values
 
 LN10 = np.log(10.0)
-#: Pr exponents of the low-Pr regimes of Grossmann & Lohse (2001, table I).
-GL_GUIDES = {0.125: r"I$_l$", 0.2: r"II$_l$", 0.5: r"IV$_l$"}
+#: Default guides on the local-exponent panel, with the Grossmann & Lohse (2001) regime named where one has it.
+GL_GUIDES = {0.25: "", 1 / 3: "", 0.5: r"IV$_l$"}
 
 
 def qvals(df, q):
@@ -116,7 +122,7 @@ def curves(df, q, ref_pr, min_points=2):
     return rows, skipped
 
 
-def plot(ax, axl, rows, q, ref_pr, guides, bars="all"):
+def plot(ax, axl, rows, q, ref_pr, guides, bars="all", comp=0.0):
     """Draw the normalized curves (``ax``) and their local exponents (``axl``).
 
     Parameters
@@ -135,11 +141,19 @@ def plot(ax, axl, rows, q, ref_pr, guides, bars="all"):
         Exponents drawn as horizontal guides on ``axl``.
     bars : {"all", "stat", "none"}, optional
         Error bars drawn.
+    comp : float, optional
+        Display compensation c: the upper panel shows the ratio times (Pr / Pr_ref)^(-c).
     """
     for r in rows:
         kw = style.category_kw(r["log_ra"], "ra")
         lab = rf"$Ra={style.pow10(r['log_ra'])}$"
-        errorbar(ax, r["Pr"], r["r"], r["sr"], r["br"], bars, ms=3, lw=0.9, capsize=1.5, label=lab, **kw)
+        f = (np.asarray(r["Pr"]) / 10 ** ref_pr) ** (-comp)
+
+        def scale(v, f=f):
+            return None if v is None else np.asarray(v) * f
+
+        errorbar(ax, r["Pr"], scale(r["r"]), scale(r["sr"]), scale(r["br"]), bars, ms=3, lw=0.9, capsize=1.5,
+                 label=lab, **kw)
         if axl is not None:
             errorbar(axl, r["Pr_mid"], r["alpha"], r["alpha_err"], r["alpha_sys"], bars, ms=3, lw=0.9,
                      capsize=1.5, **kw)
@@ -151,15 +165,17 @@ def plot(ax, axl, rows, q, ref_pr, guides, bars="all"):
     ax.set_yscale("log")
     decade_ticks(ax, "x")
     plain_log_y(ax)
-    ax.set_ylabel(rf"$({qt})\,/\,({qt})_{{Pr={ref_tex}}}$")
+    comp_tex = "" if comp == 0 else rf"\,(Pr/{ref_tex if ref_pr else '1'})^{{-{comp:g}}}"
+    ax.set_ylabel(rf"$({qt})\,/\,({qt})_{{Pr={ref_tex}}}{comp_tex}$")
     ax.legend(fontsize=7, loc="lower right")
     if axl is None:
         ax.set_xlabel(style.SYM["Pr"])
         return
     for gexp in guides:
-        name = GL_GUIDES.get(round(gexp, 3))
+        name = next((v for k, v in GL_GUIDES.items() if abs(k - gexp) < 1e-3), "")
+        frac = {0.25: "1/4", 0.333: "1/3", 0.5: "1/2"}.get(round(gexp, 3), f"{gexp:g}")
         axl.axhline(gexp, color="0.5", lw=0.7, ls="--", zorder=0)
-        axl.annotate(f"{gexp:g}" + (f" ({name})" if name else ""), (1.01, gexp), xycoords=("axes fraction", "data"),
+        axl.annotate(frac + (f" ({name})" if name else ""), (1.01, gexp), xycoords=("axes fraction", "data"),
                      fontsize=6.5, va="center", color="0.35", annotation_clip=False)
     axl.set_xscale("log")
     decade_ticks(axl, "x")
@@ -178,7 +194,9 @@ def get_parser() -> argparse.ArgumentParser:
     p.add_argument("--q", choices=("Nu-1", "Nu"), default="Nu-1", help="quantity")
     p.add_argument("--ref-pr", type=float, default=0.0, help="log10 of the Pr each curve is divided by its value at")
     p.add_argument("--guides", type=float, nargs="*", default=sorted(GL_GUIDES),
-                   help="exponents drawn as guides on the local-exponent panel (default: GL I_l, II_l, IV_l)")
+                   help="exponents drawn as guides on the local-exponent panel (default: 1/4, 1/3, 1/2)")
+    p.add_argument("--pr-comp", type=float, default=0.0,
+                   help="display compensation c: each curve times (Pr/Pr_ref)^-c (slope alpha - c); default 0")
     p.add_argument("--no-local", action="store_true", help="leave out the local-exponent panel")
     p.add_argument("--min-points", type=int, default=2, help="fewest Pr values for a curve")
     p.add_argument("--include-running", action="store_true", help="also use points whose status is not 'finished'")
@@ -217,8 +235,9 @@ def main(argv=None) -> None:
     else:
         fig, (ax, axl) = plt.subplots(2, 1, figsize=(w, 1.05 * w), sharex=True, layout="constrained",
                                       height_ratios=[1.3, 1])
-    plot(ax, axl, rows, a.q, a.ref_pr, a.guides, a.errorbars)
-    tag = f"pr_decay_{a.q.replace('-', 'm')}" + ("" if a.ref_pr == 0 else f"_ref{a.ref_pr:g}")
+    plot(ax, axl, rows, a.q, a.ref_pr, a.guides, a.errorbars, a.pr_comp)
+    tag = (f"pr_decay_{a.q.replace('-', 'm')}" + ("" if a.ref_pr == 0 else f"_ref{a.ref_pr:g}")
+           + ("" if a.pr_comp == 0 else f"_comp{a.pr_comp:g}".replace(".", "p").replace("-", "m")))
     print(style.save(fig, a.out / tag, png=a.png))
     table = pd.DataFrame([dict(log_ra=r["log_ra"], Pr_mid=pm, alpha=al,
                                alpha_err=np.nan if r["alpha_err"] is None else ae, alpha_sys=asy)

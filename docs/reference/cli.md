@@ -294,6 +294,17 @@ Resolution studies and the decades framework.
 :prog: python -m rbc.plots.resolution
 ```
 
+(cli-rbc-plots-exponent-map)=
+### `rbc.plots.exponent_map`
+
+Local exponents in Ra and Pr as banded contours over the (Ra, Pr) plane.
+
+```{argparse}
+:module: rbc.plots.exponent_map
+:func: get_parser
+:prog: python -m rbc.plots.exponent_map
+```
+
 (cli-rbc-plots-contour)=
 ### `rbc.plots.contour`
 

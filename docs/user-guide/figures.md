@@ -154,8 +154,10 @@ python -m rbc.plots.fixed --slopes --norm collapse --fit linear --ref sl
 Top, $(Nu-1)/(Nu-1)_{Pr=1}$ against Pr, one curve per Ra: every curve ends at (1, 1), so
 only the shape of the Pr dependence is compared and Ra drops out. Bottom, the local exponent
 $\alpha = d\log(Nu-1)/d\log Pr$ from neighbouring Pr at each Ra, with the Pr exponents of
-the low-Pr Grossmann–Lohse regimes as guides: $\text{I}_l$ (1/8), $\text{II}_l$ (1/5) and
-$\text{IV}_l$ (1/2, the same as the low-Pr ultimate law). A curve whose local exponent
+guides at 1/4, 1/3 and 1/2 (the last is $\text{IV}_l$, the low-Pr Grossmann–Lohse regime
+whose Pr exponent equals that of the low-Pr ultimate law). `--pr-comp c` multiplies the
+top panel by $Pr^{-c}$, so a curve that follows $Pr^{c}$ is flat; `plots.all` draws it
+both without and with `--pr-comp 0.25`. A curve whose local exponent
 climbs past all of them as Pr falls is leaving those turbulent regimes: Nu − 1 is heading
 towards 0 as convection weakens. A Ra with no run at the reference Pr (`--ref-pr`, log10,
 default 0) is left out and listed, never extrapolated. The local exponents are also written
@@ -253,8 +255,13 @@ profiles with every node drawn (needs the runs' `profiles.npz`).
 
 {mod}`rbc.plots.resolution` ({ref}`example <sphx_glr_gallery_auto_examples_plot_resolution.py>`)
 
-`study`: for every point with several resolutions, Nu from each identity relative to the
-finest run, and the spectral decades, against $N_z$. `decades --point "6 -2"`: spectra of
+`study`: one row per resolution study (read from `criteria.json`; without it, every point
+with several resolutions): $(Nu-1)/(Nu_\infty-1)$ from each identity against $N_z$, where
+$Nu_\infty$ is Nu from $\langle wT\rangle$ in the finest converged run, with a shaded ±1%
+band, and the spectral decades beside it. The title names the reference, the verified run
+and the dividing line (the coarser bad run); a vertical line on the left edge of the
+verified run's marker shows that run and everything to its right count as resolved. Vorticity values far off the axis
+are drawn as arrows at its edge. `decades --point "6 -2"`: spectra of
 the runs nearest 4, 5 and 6 decades, and the Nu error against decades with the
 $10^{-D/2}$ rule. See {doc}`../theory/resolution`.
 
@@ -266,6 +273,25 @@ Filled contours of $\log_{10} Nu$ (or Re, or a compensated Nu with `--comp`) ove
 (Ra, Pr), interpolated on a triangulation of the runs; nothing is drawn outside their
 convex hull. `--smooth` uses a smooth cubic interpolant, which can overshoot where runs
 are sparse.
+
+## Local-exponent maps
+
+{mod}`rbc.plots.exponent_map`
+
+The local exponents $\beta = \partial\log(Nu-1)/\partial\log Ra$ and
+$\alpha = \partial\log(Nu-1)/\partial\log Pr$ (with `--q Re`, the same for Re) as
+filled contours over (Ra, Pr), in discrete bands of `--step` (default 0.05). Each exponent
+is a secant between neighbouring runs along one axis, placed at their midpoint (black
+dots, labelled unless `--no-values`); the runs are grey crosses. The bands are
+interpolated on a Delaunay triangulation of the midpoints, with triangles whose edges are
+longer than `--max-edge` grid spacings masked, so nothing is drawn across gaps. A band
+edge is only as good as the secants either side of it: where the dots are sparse, read
+the labelled values rather than the contour position.
+
+```bash
+python -m rbc.plots.exponent_map
+python -m rbc.plots.exponent_map --q Re --step 0.1
+```
 
 ## Adding a figure
 
