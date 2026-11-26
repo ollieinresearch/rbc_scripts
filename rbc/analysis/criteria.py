@@ -17,7 +17,8 @@ Assuming more resolution never hurts, the study's **verified run** (:func:`verif
 the cheapest ``good`` run with a ``good`` or ``likely good`` run finer than it to
 corroborate it and no ``bad`` run finer than it ("finer": at least as fine in both N_z
 and N_x, :func:`finer`); the study's value of each measure is that run's. Noisy runs
-never block it. A ``bad`` run coarser than it is the **dividing line**. A study without
+never block it. The finest ``bad`` or ``likely bad`` run coarser than it is the
+**dividing line**. A study without
 a verified run sets no bar. A designated point that cannot form a study is listed with
 the reason.
 
@@ -30,8 +31,8 @@ its own Nu and delta_u: ``crit_nz_min`` (with ``crit_nz_by``, the measure that s
 ``crit_nx_min`` (:func:`min_grid`).
 
 Flags and actions
-    ``needs a coarser run``: no ``bad`` run below the verified one, which is then taken
-    as the dividing line (its values can only be stricter than needed).
+    ``needs a coarser run``: no ``bad`` or ``likely bad`` run below the verified one,
+    which is then taken as the dividing line (its values can only be stricter than needed).
     ``contradiction``: a ``bad`` run finer than a ``good`` one.
     ``no verified run``: no ``good`` run, or none corroborated.
     Per run (:func:`action`): ``longer averaging (≈f x)`` for a ``likely good`` run and
@@ -39,9 +40,8 @@ Flags and actions
     much longer both runs of the pair must be averaged to decide it if delta holds. The
     flags group them by what deciding them could change: ``could verify the study`` (a
     ``likely good`` run where none is verified), ``could lower the bar`` (a
-    ``likely good`` run not finer than the verified one), ``could set the dividing line``
-    (a ``likely bad`` run coarser than it, while there is none), or ``would not change
-    the bar``.
+    ``likely good`` run not finer than the verified one), ``would confirm the dividing
+    line`` (a ``likely bad`` dividing line), or ``would not change the bar``.
 
 Exponent bias
     ``r_max`` is the largest bound (in % of Nu - 1) of the verified runs: a run that
@@ -346,7 +346,8 @@ def verify(runs: list[dict]) -> tuple[dict | None, dict | None, list[str]]:
     ``good`` run with a ``good`` or ``likely good`` run finer than it (:func:`finer`) to
     corroborate it, and no ``bad`` run finer than it (that would contradict the
     assumption; it is flagged). ``likely good`` and ``likely bad`` runs never block it.
-    The dividing line is a ``bad`` run coarser than the verified one.
+    The dividing line is the finest ``bad`` or ``likely bad`` run coarser than the verified
+    one.
 
     Parameters
     ----------
@@ -357,11 +358,12 @@ def verify(runs: list[dict]) -> tuple[dict | None, dict | None, list[str]]:
     -------
     verified : dict or None
     divider : dict or None
-        The finest ``bad`` run coarser than the verified one.
+        The finest ``bad`` or ``likely bad`` run coarser than the verified one.
     flags : list of str
     """
     good = [e for e in runs if e["status"] == "good"]
     bad = [e for e in runs if e["status"] == "bad"]
+    not_ok = [e for e in runs if e["status"] in ("bad", "likely bad")]
     flags = []
     for e in good:
         above = [b["label"] for b in bad if finer(b, e)]
@@ -372,25 +374,25 @@ def verify(runs: list[dict]) -> tuple[dict | None, dict | None, list[str]]:
     verified = min(ok, key=lambda e: (e["grid"], e["label"])) if ok else None
     divider = None
     if verified:
-        below = [b for b in bad if finer(verified, b)]
+        below = [b for b in not_ok if finer(verified, b)]
         divider = max(below, key=lambda e: (e["grid"], e["label"])) if below else None
         if divider is None:
-            flags.append(f"needs a coarser run: none below {verified['label']} is bad")
+            flags.append(f"needs a coarser run: none below {verified['label']} is bad or likely bad")
     elif good:
         flags.append("no verified run: no good run has a good or likely good finer run to corroborate it "
                      f"({', '.join(e['label'] for e in good)})")
     else:
         flags.append("no verified run: no run is good (needs longer averaging or a finer run)")
     noisy = [e for e in runs if e.get("action")]
-    groups = {"could verify the study": [], "could lower the bar": [], "could set the dividing line": [],
+    groups = {"could verify the study": [], "could lower the bar": [], "would confirm the dividing line": [],
               "would not change the bar": []}
     for e in noisy:
         if verified is None:
-            key = "could verify the study" if e["status"] == "likely good" else "could set the dividing line"
+            key = "could verify the study" if e["status"] == "likely good" else "would not change the bar"
         elif e["status"] == "likely good":
             key = "would not change the bar" if finer(e, verified) else "could lower the bar"
         else:
-            key = "could set the dividing line" if finer(verified, e) and divider is None else "would not change the bar"
+            key = "would confirm the dividing line" if e is divider else "would not change the bar"
         groups[key].append(f"{e['label']} {e['action']}")
     flags += [f"{k}: {'; '.join(v)}" for k, v in groups.items() if v]
     return verified, divider, flags

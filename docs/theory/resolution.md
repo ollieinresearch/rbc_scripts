@@ -210,10 +210,10 @@ result to the rest. It is run by {mod}`rbc.collect` and writes `criteria.txt` an
    alone could be lucky) and no `bad` run finer than it (that would contradict the
    assumption, and is flagged). "Finer" means at least as fine in both $N_z$ and $N_x$:
    with different aspect ratios a run with more modes can still be coarser in one
-   direction. Noisy runs (`likely good`, `likely bad`) never block it. A `bad` run coarser
-   than it is the **dividing line**; without one the verified run is taken as the dividing
-   line and the study is flagged "needs a coarser run" (its bar can then only be stricter
-   than needed). A study with no verified run sets no bar.
+   direction. Noisy runs (`likely good`, `likely bad`) never block it. The finest `bad` or
+   `likely bad` run coarser than it is the **dividing line**; without one the verified run
+   is taken as the dividing line and the study is flagged "needs a coarser run" (its bar
+   can then only be stricter than needed). A study with no verified run sets no bar.
 4. **Its measures** are taken: nodes in the viscous layer (`n_delta_u_slope`), and
    $k_\text{max}\eta$ horizontally (the smaller of x and y) and vertically. Each comes from
    a physical argument whose definition carries the Ra and Pr dependence, which is what
@@ -246,9 +246,9 @@ becomes `good` once $\sigma \le (\varepsilon - |\delta|)/2$, so
 $f = (\sigma / ((\varepsilon - |\delta|)/2))^2$, "longer averaging (≈f×)"; a `likely bad` run is
 "probably under-resolved", and $f = (\sigma/((|\delta| - \varepsilon)/2))^2$ confirms it. The
 study's flags group them by what deciding them could change: **could verify the study**,
-**could lower the bar** (a `likely good` run not finer than the verified one), **could set
-the dividing line**, or **would not change the bar**, so averaging time goes where it
-matters. Other flags: **needs a coarser run**, **contradiction** (a `bad` run finer than a
+**could lower the bar** (a `likely good` run not finer than the verified one), **would
+confirm the dividing line** (a `likely bad` dividing line), or **would not change the
+bar**, so averaging time goes where it matters. Other flags: **needs a coarser run**, **contradiction** (a `bad` run finer than a
 `good` one) and **no verified run**.
 
 Every run gets `outputs/criteria.txt`, the overview of that run: convergence (and the flag

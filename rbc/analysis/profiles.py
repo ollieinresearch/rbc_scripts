@@ -39,6 +39,70 @@ TASKS = ["avg_T", "avg_u_sq", "avg_v_sq", "avg_w_sq"]
 OPTIONAL = ["avg_T_sq", "havg_wT"]
 
 
+#: Tolerance on wall values when recognising how a file stores temperature.
+WALL_TOL = 0.05
+
+
+def total_temperature(z: np.ndarray, T: np.ndarray, Tsq: np.ndarray | None) -> tuple:
+    """Mean and mean-square of the total temperature (1 at the bottom, 0 at the top),
+    whatever the file stored.
+
+    Files store either the total temperature, possibly offset (current runs: on [0, 1];
+    a centred convention: on [-1/2, 1/2]), or the perturbation about the conduction
+    profile b0 = 1/2 - z (zero at both walls). The form is recognised from the wall
+    values of the Chebyshev interpolant: wall values one unit apart are a total, both zero
+    a perturbation. The mean square may follow its own convention, so it is recognised
+    separately: if the file's variable is X = T - s(z), its wall values are those of
+    (T - s)², and <T²> = <X²> + 2 s <X> + s² with <X> = <T> - s.
+
+    Parameters
+    ----------
+    z : numpy.ndarray
+        Centred, sorted grid (Gauss points on [-1/2, 1/2]).
+    T : numpy.ndarray
+        Mean temperature as stored.
+    Tsq : numpy.ndarray or None
+        Mean square as stored.
+
+    Returns
+    -------
+    T : numpy.ndarray
+        Total mean temperature.
+    Tsq : numpy.ndarray or None
+        Total mean square (None if not given or not recognised).
+    forms : dict
+        ``T_form`` and ``T_sq_form``: ``total`` (with the offset removed, if any),
+        ``perturbation``, or ``unknown (walls a, b)``; a total that is hot at the top is
+        ``unknown``, since the solver heats from below.
+    """
+    walls = lambda f: Chebyshev.fit(z, f, deg=z.size - 1, domain=[-0.5, 0.5])(np.array([-0.5, 0.5]))
+    b0 = 0.5 - z
+    tb, tt = walls(T)
+    if abs(tb - tt - 1) < WALL_TOL:
+        off = 0.5 * (tb + tt) - 0.5
+        s, form = (0.0, "total") if abs(off) < WALL_TOL else (off, f"total, offset {off:+.3g} removed")
+    elif abs(tb) < WALL_TOL and abs(tt) < WALL_TOL:
+        s, form = -b0, "perturbation"
+    else:
+        s, form = 0.0, f"unknown (walls {tb:.3g}, {tt:.3g})"
+    T_tot = T - s
+    forms = dict(T_form=form, T_sq_form=None)
+    if Tsq is None:
+        return T_tot, None, forms
+    qb, qt = walls(Tsq)
+    # the file's variable is X = T_tot - sh; sh and its values at the two walls
+    shifts = {"total": (np.zeros_like(z), 0.0, 0.0), "total, centred": (np.full_like(z, 0.5), 0.5, 0.5),
+              "perturbation": (b0, 1.0, 0.0)}
+    if not form.startswith("unknown") and not isinstance(s, np.ndarray) and s != 0.0:
+        shifts[f"total, offset {s:+.3g}"] = (np.full_like(z, -s), -s, -s)
+    for name, (sh, sb, st) in shifts.items():
+        if abs(qb - (1 - sb) ** 2) < WALL_TOL and abs(qt - (0 - st) ** 2) < WALL_TOL:
+            forms["T_sq_form"] = name
+            return T_tot, Tsq + 2 * sh * (T_tot - sh) + sh ** 2, forms
+    forms["T_sq_form"] = f"unknown (walls {qb:.3g}, {qt:.3g})"
+    return T_tot, None, forms
+
+
 def gauss_span(m: int) -> float:
     """Distance between the outermost of m Gauss–Chebyshev points on a unit interval: cos(π/(2m)).
 
@@ -216,7 +280,11 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
         z = z[order]
         m = {k: io.time_mean(t, v)[order] for k, v in d.items()}
 
-    T = m["avg_T"]
+    T, Tsq, forms = total_temperature(z, m["avg_T"], m.get("avg_T_sq"))
+    if Tsq is None:
+        m.pop("avg_T_sq", None)   # a mean square in a form not recognised would give a wrong theta_rms
+    else:
+        m["avg_T_sq"] = Tsq
     out = dict(z=z, T=T, w_rms=np.sqrt(m["avg_w_sq"]))
     if "avg_v_sq" in m:
         out.update(uh_rms=np.sqrt(m["avg_u_sq"] + m["avg_v_sq"]),
@@ -251,7 +319,7 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
              for k, v in bl.items()}
 
     diag = dict(Ra=Ra, Pr=Pr, nz=nz_sim, t0=float(t[0]), t1=float(t[-1]), n_writes=int(t.size),
-                z_file=z_file, z_span=float(z[-1] - z[0]), z_span_expected=gauss_span(z.size),
+                z_file=z_file, z_span=float(z[-1] - z[0]), z_span_expected=gauss_span(z.size), **forms,
                 Nu_wall_bot=float(g_bot), Nu_wall_top=float(g_top), **uh,
                 **{k: float(v) for k, v in bl.items()}, **nodes)
     if "havg_wT" in m:
@@ -313,11 +381,11 @@ def bl_figure(prof: dict):
     """How the viscous layer and its node count are found (a page of ``integrity.pdf``).
 
     The horizontal rms velocity against distance from each wall (bottom solid, top
-    dashed; the Chebyshev interpolant the derivatives come from), up to three layer
-    thicknesses: the wall tangent of slope ``u_wall_slope`` (mean of the two walls) up to
+    dashed; the Chebyshev interpolant the derivatives come from): the wall tangent of slope ``u_wall_slope`` (mean of the two walls) up to
     the peak value ``uh_peak``, where it defines ``delta_u_slope``; the distance
-    ``delta_u`` to the peak; and the Chebyshev nodes of the simulation grid as ticks,
-    filled inside ``delta_u_slope``. The thicknesses are means over the two walls.
+    ``delta_u`` to the peak; and the Chebyshev nodes of the simulation grid as circles
+    just right of the axis, filled inside ``delta_u_slope``. Up to twice the larger
+    thickness. The thicknesses are means over the two walls.
 
     Parameters
     ----------
@@ -339,7 +407,7 @@ def bl_figure(prof: dict):
     z = prof["z"]
     uc = Chebyshev.fit(z, prof["uh_rms"], deg=z.size - 1, domain=[-0.5, 0.5])
     du, ds, peak, slope = dg["delta_u"], dg["delta_u_slope"], dg["uh_peak"], dg["u_wall_slope"]
-    top = min(0.5, 3 * max(du, ds))
+    top = min(0.5, 2 * max(du, ds))
     d = np.linspace(0, top, 2001)
     fig, ax = plt.subplots(figsize=(9, 5.5), layout="constrained")
     ax.plot(uc(-0.5 + d), d, color="C0", lw=1.3, label="bottom wall")
@@ -351,14 +419,16 @@ def bl_figure(prof: dict):
     nodes = cheb_grid(int(dg["nz"])) + 0.5
     nodes = nodes[nodes <= top]
     inside = nodes < ds
-    ax.plot(np.zeros(inside.sum()), nodes[inside], "_", color="k", ms=14, mew=1.5,
-            label=f"{int(inside.sum())} nodes inside (slope)", clip_on=False)
-    ax.plot(np.zeros((~inside).sum()), nodes[~inside], "_", color="0.6", ms=9, mew=1, clip_on=False)
-    ax.set_xlim(0, 1.1 * max(peak, float(np.max(uc(-0.5 + d))), float(np.max(uc(0.5 - d)))))
+    xmax = 1.1 * max(peak, float(np.max(uc(-0.5 + d))), float(np.max(uc(0.5 - d))))
+    xn = 0.015 * xmax
+    ax.plot(np.full(inside.sum(), xn), nodes[inside], "o", color="k", ms=4,
+            label=f"{int(inside.sum())} nodes inside (slope)")
+    ax.plot(np.full((~inside).sum(), xn), nodes[~inside], "o", mfc="none", mec="0.5", ms=4, label="other nodes")
+    ax.set_xlim(0, xmax)
     ax.set_ylim(0, top)
     ax.set_xlabel(r"$\sqrt{\overline{u^2+v^2}}$")
     ax.set_ylabel("distance from the wall")
-    ax.set_title(f"Viscous boundary layer, $N_z = {int(dg['nz'])}$ (ticks: Chebyshev nodes)")
+    ax.set_title(f"Viscous boundary layer, $N_z = {int(dg['nz'])}$ (circles: Chebyshev nodes)")
     ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1))
     return fig
 

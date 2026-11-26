@@ -52,14 +52,18 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
   ({doc}`../theory/resolution`; reported, not part of the verdict until `testing/`
   calibrates a threshold), the boundary-layer node counts and the flux $Nu(z)$, and each
   health check, including that the profile grid spans the unit height (files store z on
-  [0, 1] or, in early v3 runs, [−½, ½]; it is centred on its own midpoint either way). Its
+  [0, 1] or, in early v3 runs, [−½, ½]; it is centred on its own midpoint either way), the
+  form the file stored temperature in (total on [0, 1], total with an offset, or the
+  perturbation about the conduction profile, recognised from the wall values and converted
+  to the total; T² separately), and that every boundary-layer thickness is defined. Its
   last line is the run's verdict against the resolution criteria ({ref}`resolution-criteria`).
   The PDF: per identity, the series cut into the blocks behind the standard error with
   each block's mean, the {ref}`blocking plot <blocking-plot>` and the running
   $\tau_\text{int}$; the whole run, the MSER-5 statistic over the starts it tries (the first
   half of the record) and the mean against the window start; the profiles; the viscous
-  layer against distance from each wall, with the wall tangent, $\delta_u$ from the slope
-  and from the peak, and the Chebyshev nodes inside it; then the two resolution pages (the
+  layer against distance from each wall up to twice its thickness, with the wall tangent,
+  $\delta_u$ from the slope and from the peak, and the Chebyshev nodes as circles (filled
+  inside the layer); then the two resolution pages (the
   second for velocity only: temperature is resolved far more easily except near Pr = 1,
   and its numbers are in the text).
 

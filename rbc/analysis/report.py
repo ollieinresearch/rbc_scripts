@@ -665,6 +665,15 @@ def write(run: Path, res: dict | None = None, series: dict | None = None, prof: 
         lo, hi = pj["z_file"]
         checks.append((z_span_ok(pj), f"profile z grid: file range [{lo:.4g}, {hi:.4g}], span {pj['z_span']:.5f} "
                                       f"(unit height: {pj['z_span_expected']:.5f})"))
+    if pj and "T_form" in pj:
+        forms = f"T stored as {pj['T_form']}" + (f", T² as {pj['T_sq_form']}" if pj.get("T_sq_form") else "")
+        checks.append(("unknown" not in forms, f"profile temperature: {forms}"))
+    if pj:
+        missing = [k for k in ("delta_T", "delta_u", "delta_u_slope")
+                   if pj.get(k) is None or not np.isfinite(pj[k])]
+        if missing:
+            checks.append((False, f"boundary layers: {', '.join(missing)} not defined"
+                                  + ("" if "uh_peak" in pj else " (no horizontal velocity profile)")))
     verd = verdict(res, checks)
     (out / "observables.txt").write_text("\n".join(observables_text(run, res, pj, verd)) + "\n")
     (out / "integrity.txt").write_text("\n".join(integrity_text(run, res, pj, rs, checks, verd)) + "\n")

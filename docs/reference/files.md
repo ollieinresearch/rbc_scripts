@@ -108,7 +108,9 @@ $-1/2 \dots 1/2$), `T`, `w_rms`, `uh_rms`, `u2`, `theta_rms`, `nu_z`.
 `outputs/profiles.json`: `Ra`, `Pr`, `nz`, the window, `Nu_wall_bot`, `Nu_wall_top`,
 `Re_rms`, the boundary-layer thicknesses and node counts (empty where a thickness is not
 defined), `z_file` (the grid's range in the file), `z_span` and `z_span_expected` (its
-span after centring, and that of Gauss points on the unit height), `Nu_flux_mean`,
+span after centring, and that of Gauss points on the unit height), `T_form` and
+`T_sq_form` (how the file stored temperature and its square: `total`, `total, offset …
+removed`, `total, centred`, `perturbation` or `unknown (walls …)`), `Nu_flux_mean`,
 `Nu_flux_spread_pct`.
 
 `outputs/spectra.json`, from {func}`rbc.spectra.cumulative.write_json`: the window, the
