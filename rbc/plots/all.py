@@ -20,8 +20,8 @@ import traceback
 
 from rbc import cases as rc
 from rbc.plots.common import add_errorbar_arg
-from rbc.plots import (boundary_layers, contour, exponent_map, exponents, fixed, growth_decay, param_grid, pr_decay,
-                       reduced, resolution, scaling)
+from rbc.plots import (boundary_layers, contour, exponent_map, exponents, fixed, param_grid, pr_decay, ra_pr, reduced,
+                       resolution, scaling)
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -64,8 +64,7 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
             (pr_decay.main, ["--pr-comp", "0.25"] + res),
-            (growth_decay.main, [] + res),
-            (growth_decay.main, ["--compensated"] + res),
+            (ra_pr.main, [] + res),
             (reduced.main, [] + res),
             (exponents.main, ["--surface", "2"] + res),
             (contour.main, [] + res),
@@ -83,9 +82,7 @@ def main(argv=None) -> None:
             (fixed.main, ["--slopes", "--norm", "collapse", "--fit", "linear"] + res),
             (pr_decay.main, [] + res),
             (pr_decay.main, ["--pr-comp", "0.25"] + res),
-            (growth_decay.main, [] + res),
-            (growth_decay.main, ["--compensated"] + res),
-            (growth_decay.main, ["--q", "Re"] + res),
+            (ra_pr.main, [] + res),
             (reduced.main, [] + res),
             (exponents.main, ["--surface", "2"] + res),
             (boundary_layers.main, ["ratio"] + res),
@@ -94,7 +91,7 @@ def main(argv=None) -> None:
             (exponent_map.main, [] + res),
             (exponent_map.main, ["--q", "Re"] + res),
         ]
-    bars = {scaling.main, fixed.main, pr_decay.main, growth_decay.main, reduced.main, exponents.main}
+    bars = {scaling.main, fixed.main, pr_decay.main, reduced.main, exponents.main}
     for fn, args in jobs:
         try:
             fn(args + common + (["--errorbars", a.errorbars] if fn in bars else []))

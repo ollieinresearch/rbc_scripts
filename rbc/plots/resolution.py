@@ -7,10 +7,14 @@
     shaded ±1%, the criteria's tolerance), markers only; the <wT> dot sits inside the
     hollow ``<|∇T|²>`` diamond so their agreement shows. The vertical line is the dividing
     line of the criteria, drawn against the left edge of the verified run's marker: that
-    run and everything right of the line is resolved. Vorticity values beyond the axis
-    are drawn as arrows at its edge; runs that are not converged are faded. A narrow
-    panel shows the spectral decades D. Without ``criteria.json``, every point with at
-    least ``--min-runs`` resolutions, without dividing lines.
+    run and everything right of the line is resolved. Only converged runs are drawn
+    (every status but "unconverged"), one per N_z: the reference, verified or dividing run
+    where one is at that N_z, else the one with the smallest relative standard error. The
+    y-limits fit <wT>, ``<|∇T|²>`` and the band, but never go below 0.98 or above 1.05;
+    values beyond them are drawn as hollow arrows at the edge, in the identity's colour
+    (side by side: <wT>, ``<|∇T|²>``, vorticity).
+    Without ``criteria.json``, every point with at least ``--min-runs`` resolutions,
+    without dividing lines.
 ``decades``
     at one point, the runs whose D is nearest each target (default 4, 5, 6): (a) their
     time-averaged spectra, (b) the relative Nu error against D for all runs, against the
@@ -136,8 +140,35 @@ def criteria_studies(df, root: Path) -> dict | None:
     return out
 
 
+#: Bounds on the automatic y-limits of ``study``: never below 0.98 or above 1.05.
+Y_FLOOR, Y_CEIL = 0.98, 1.05
+
+
+def one_per_nz(g, keep=()):
+    """The run drawn at each N_z of a study: converged runs only, the best converged per N_z.
+
+    Parameters
+    ----------
+    g : pandas.DataFrame
+        Runs of one study (``nz``, ``label``, ``conv``, ``Nu``, optionally ``Nu_se``).
+    keep : iterable of str, optional
+        Labels always drawn at their N_z (the reference, verified and dividing runs).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per N_z, sorted by N_z: a run of ``keep`` if one is at that N_z, else the
+        converged run with the smallest relative standard error of Nu - 1.
+    """
+    g = g[g["conv"]].copy()
+    se = g["Nu_se"] if "Nu_se" in g else np.nan
+    g["_rel"] = (se / (g["Nu"] - 1)).fillna(np.inf)
+    g["_keep"] = ~g["label"].isin(list(keep))
+    return g.sort_values(["nz", "_keep", "_rel"]).groupby("nz", as_index=False).head(1).drop(columns=["_rel", "_keep"])
+
+
 def study_fig(st, out, png):
-    """Figure ``resolution_study``: one row per study, (Nu - 1)/(Nu_ref - 1) and decades against N_z.
+    """Figure ``resolution_study``: one row per study, (Nu - 1)/(Nu_inf - 1) against N_z.
 
     Parameters
     ----------
@@ -153,48 +184,46 @@ def study_fig(st, out, png):
 
     n = len(st)
     w, _ = style.figsize(1.0)
-    fig, axes = plt.subplots(n, 2, figsize=(w, 2.1 * n + 0.4), squeeze=False, layout="constrained",
-                             gridspec_kw=dict(width_ratios=[4, 1]))
+    fig, axes = plt.subplots(n, 1, figsize=(w, 1.9 * n + 0.4), squeeze=False, layout="constrained")
     for i, ((lra, lpr), (g, s)) in enumerate(st.items()):
-        ax, axd = axes[i]
+        ax = axes[i, 0]
+        names = [s[k] for k in ("ref", "verified", "divider") if s and s.get(k)]
+        g = one_per_nz(g, names)
         ref = g[g["label"] == s["ref"]].iloc[0] if s else reference(g)
         q1 = ref["Nu"] - 1
         ax.axhspan(0.99, 1.01, color="0.88", zorder=0, lw=0)
         ax.axhline(1, color="0.4", lw=0.8, ls="--", zorder=1)
-        fade = ~g["conv"].to_numpy(bool)
         core = np.concatenate([((g[c] - 1) / q1).to_numpy(float) for c in ("Nu", "Nu_gradT")])
         lo, hi = np.nanmin(np.r_[core, 0.99]), np.nanmax(np.r_[core, 1.01])
         pad = 0.08 * (hi - lo)
-        ax.set_ylim(lo - pad, hi + pad)
-        yv = ((g["Nu_vort"] - 1) / q1).to_numpy(float)
-        inside = (yv <= hi + pad) & (yv >= lo - pad)
-        for col, _, lab in QOI:
+        lo, hi = max(Y_FLOOR, lo - pad), min(Y_CEIL, hi + pad)
+        ax.set_ylim(lo, hi)
+        span = max(float(g["nz"].max() - g["nz"].min()), 1.0)
+        ax.set_xlim(g["nz"].min() - 0.05 * span, g["nz"].max() + 0.05 * span)
+        edge = 0.04 * (hi - lo)
+        for k, (col, _, lab) in enumerate(QOI):
             y = ((g[col] - 1) / q1).to_numpy(float)
-            if col == "Nu_vort":
-                y = np.where(inside, y, np.nan)   # off the axis: drawn as an arrow below
+            nudge = ax.transData + ScaledTranslation((k - 1) * 5 / 72, 0, fig.dpi_scale_trans)
+            inside = (y >= lo) & (y <= hi)
             kw = dict(QOI_KW[col])
-            ax.plot(g["nz"][~fade], y[~fade], ls="none", label=lab, **kw)
-            if fade.any():
-                ax.plot(g["nz"][fade], y[fade], ls="none", alpha=0.3, **kw)
-        for sign, mk, edge in ((1, "^", hi + 0.6 * pad), (-1, "v", lo - 0.6 * pad)):
-            off = ~inside & (sign * (yv - 1) > 0)
-            if off.any():
-                ax.plot(g["nz"][off], np.full(off.sum(), edge), ls="none", marker=mk, ms=6, color="C4",
-                        mfc="none", zorder=2, label="vorticity beyond the axis" if sign == 1 else None)
+            ax.plot(g["nz"], np.where(inside, y, np.nan), ls="none", label=lab, **kw)
+            for sign, mk, yy in ((1, "^", hi - edge), (-1, "v", lo + edge)):
+                off = ~inside & np.isfinite(y) & (sign * (y - 1) > 0)
+                if off.any():
+                    ax.plot(g["nz"][off], np.full(off.sum(), yy), ls="none", marker=mk, ms=5, mfc="none",
+                            mec=kw["color"], mew=1, zorder=5, transform=nudge,
+                            label="beyond the axis" if sign == 1 else None)
 
         def short(lab):
             return lab.replace("_Gam2_2", "")
 
         title = rf"$Ra={style.pow10(lra)}$, $Pr={style.pow10(lpr)}$: reference {short(s['ref'] if s else ref['label'])}"
-        has_d = any(c in g and g[c].notna().any() for c in D_COLS)
         if s and s.get("verified"):
             v = g[g["label"] == s["verified"]].iloc[0]
             shift = ScaledTranslation(-MARK_HALF / 72, 0, fig.dpi_scale_trans)
             tr = blended_transform_factory(ax.transData + shift, ax.transAxes)
-            for a_ in (ax, axd) if has_d else (ax,):
-                t_ = blended_transform_factory(a_.transData + shift, a_.transAxes)
-                a_.plot([v["nz"], v["nz"]], [0, 1], transform=t_, color="0.2", lw=1, zorder=1,
-                        scalex=False, scaley=False)
+            ax.plot([v["nz"], v["nz"]], [0, 1], transform=tr, color="0.2", lw=1, zorder=1, scalex=False,
+                    scaley=False)
             ax.annotate("resolved →", (v["nz"], 0.03), xycoords=tr, xytext=(4, 0), textcoords="offset points",
                         fontsize=7, va="bottom", color="0.2")
             title += f", verified {short(s['verified'])}" + (f", dividing line {short(s['divider'])}"
@@ -203,27 +232,18 @@ def study_fig(st, out, png):
             title += ", no verified run"
         ax.set_title(title, fontsize=8, loc="left")
         ax.set_ylabel(r"$(Nu-1)/(Nu_\infty-1)$", fontsize=8)
-        for c, ls in zip(D_COLS, ["o", "s", "o", "s"]):
-            if c in g and g[c].notna().any():
-                fld = "vel" if "vel" in c else "temp"
-                axd.plot(g["nz"], g[c], ls="none", marker=ls, ms=4, mfc="none" if c.endswith("_h") else None,
-                         color="C0" if fld == "vel" else "C2",
-                         label={"D_vel_nz": r"$u$, $n_z$", "D_vel_h": r"$u$, $k_h$",
-                                "D_temp_nz": r"$b$, $n_z$", "D_temp_h": r"$b$, $k_h$"}[c])
-        if not has_d:
-            axd.text(0.5, 0.5, "no spectra", transform=axd.transAxes, ha="center", va="center", fontsize=8,
-                     color="0.5")
-            axd.set_yticks([])
-        else:
-            axd.set_ylabel(r"decades $D$", fontsize=8)
-            axd.legend(fontsize=6, loc="best")
-        axd.set_xlim(ax.get_xlim())
         if i == 0:
             hl = ax.get_legend_handles_labels()
         if i == n - 1:
             ax.set_xlabel(style.SYM["Nz"])
-            axd.set_xlabel(style.SYM["Nz"])
-    fig.legend(*hl, loc="outside upper center", ncol=4, fontsize=7)
+    hl = dict(zip(hl[1], hl[0]))
+    for a_ in axes[:, 0]:
+        for h, lab in zip(*a_.get_legend_handles_labels()):
+            hl.setdefault(lab, h)
+    if "beyond the axis" in hl:
+        from matplotlib.lines import Line2D
+        hl["beyond the axis"] = Line2D([], [], ls="none", marker="^", ms=5, mfc="none", mec="0.3", mew=1)
+    fig.legend(list(hl.values()), list(hl.keys()), loc="outside upper center", ncol=4, fontsize=7)
     print(style.save(fig, out / "resolution_study", png=png))
 
 

@@ -294,6 +294,17 @@ Resolution studies and the decades framework.
 :prog: python -m rbc.plots.resolution
 ```
 
+(cli-rbc-plots-ra-pr)=
+### `rbc.plots.ra_pr`
+
+Nu − 1 and Pe against Ra Pr, with their local exponents and the GL $Pr\to0$ limit.
+
+```{argparse}
+:module: rbc.plots.ra_pr
+:func: get_parser
+:prog: python -m rbc.plots.ra_pr
+```
+
 (cli-rbc-plots-exponent-map)=
 ### `rbc.plots.exponent_map`
 

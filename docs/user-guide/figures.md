@@ -168,11 +168,42 @@ python -m rbc.plots.pr_decay
 python -m rbc.plots.pr_decay --ref-pr -0.5 --guides 0.2 0.5
 ```
 
+## Nu − 1 and Pe against Ra Pr
+
+{mod}`rbc.plots.ra_pr`
+
+Tests whether Nu − 1 and $Pe = Re\,Pr$ depend on Ra Pr alone, as they do in the
+$Pr\to0$ limit of Grossmann–Lohse theory. With the Stevens et al. (2013) prefactors,
+the GL equations at fixed Ra Pr lose their viscous boundary-layer term as $Pr\to0$ (its
+share of the kinetic dissipation is about $3.2\,Re^{-1/2}$) and reduce to
+
+$$
+(Nu-1)\,Ra\,Pr = c_2 Pe^3, \qquad Nu-1 = c_3 Pe^{1/2} + c_4 Pe,
+$$
+
+a one-parameter family that runs from $\text{II}_l$ ($Nu-1\sim(Ra\,Pr)^{1/5}$,
+$Pe\sim(Ra\,Pr)^{2/5}$) to $\text{IV}_l$ (both $\sim(Ra\,Pr)^{1/2}$). Top row:
+$(Nu-1)/(Ra\,Pr)^{1/2}$, which is $\langle wT\rangle$ in free-fall units, and
+$Pe/(Ra\,Pr)^{1/2} = u_\text{rms}/U_f$, against Ra Pr, coloured by Pr; both are constant
+in $\text{IV}_l$. The dashed curve is the limit above: for Nu it has no free parameter;
+for Pe its prefactor is fitted to the points with $Pr \le 10^{-1.5}$ (`--fit-pr-max`),
+because our Re is an rms value and GL's a wind Reynolds number. Bottom row: the local Ra
+exponent at fixed Pr (circles: $\beta$, $\gamma_4$) and the local Pr exponent at fixed Ra
+(squares: $\alpha$, $\gamma_3+1$), each a secant placed at its midpoint in Ra Pr and
+coloured by the midpoint's Pr. Where the quantity depends on Ra Pr alone both equal its
+slope against Ra Pr, so circles and squares fall on one curve; the dashed curve is the
+limit's slope, the grey lines its asymptotes. `--no-gl` leaves the GL curves out.
+
+```bash
+python -m rbc.plots.ra_pr
+python -m rbc.plots.ra_pr --fit-pr-max -2
+```
+
 ## How Nu − 1 and Re Pr grow with Ra and decay with Pr
 
 {mod}`rbc.plots.growth_decay` ({ref}`example <sphx_glr_gallery_auto_examples_plot_growth_decay.py>`)
 
-Four panels for $Q = Nu-1$, or $Q = Re\,Pr$ with `--q Re`. The right column is the
+Not drawn by `plots.all` ({mod}`rbc.plots.ra_pr` replaces it). Four panels for $Q = Nu-1$, or $Q = Re\,Pr$ with `--q Re`. The right column is the
 Pr-decay figure: $Q/Q_{Pr=1}$ against Pr, one curve per Ra, with the local Pr exponent
 below it. The left column does the same along Ra: each fixed-Pr curve divided by its value
 at the smallest Ra of the grid (`--ref-ra` to change it), so every curve starts at 1 on
@@ -258,10 +289,13 @@ profiles with every node drawn (needs the runs' `profiles.npz`).
 `study`: one row per resolution study (read from `criteria.json`; without it, every point
 with several resolutions): $(Nu-1)/(Nu_\infty-1)$ from each identity against $N_z$, where
 $Nu_\infty$ is Nu from $\langle wT\rangle$ in the finest converged run, with a shaded ±1%
-band, and the spectral decades beside it. The title names the reference, the verified run
-and the dividing line (the coarser bad run); a vertical line on the left edge of the
-verified run's marker shows that run and everything to its right count as resolved. Vorticity values far off the axis
-are drawn as arrows at its edge. `decades --point "6 -2"`: spectra of
+band. Only converged runs are drawn, one per $N_z$: the reference, verified or dividing run
+where one is at that $N_z$, else the one with the smallest relative standard error. The
+title names the reference, the verified run and the dividing line (the coarser bad run); a
+vertical line on the left edge of the verified run's marker shows that run and everything
+to its right count as resolved. The y-limits fit $\langle wT\rangle$,
+$\langle|\nabla T|^2\rangle$ and the band but stay within [0.98, 1.05]; values beyond them
+are hollow arrows at the edge, in the identity's colour. `decades --point "6 -2"`: spectra of
 the runs nearest 4, 5 and 6 decades, and the Nu error against decades with the
 $10^{-D/2}$ rule. See {doc}`../theory/resolution`.
 
@@ -279,10 +313,21 @@ are sparse.
 {mod}`rbc.plots.exponent_map`
 
 The local exponents $\beta = \partial\log(Nu-1)/\partial\log Ra$ and
-$\alpha = \partial\log(Nu-1)/\partial\log Pr$ (with `--q Re`, the same for Re) as
-filled contours over (Ra, Pr), in discrete bands of `--step` (default 0.05). Each exponent
-is a secant between neighbouring runs along one axis, placed at their midpoint (black
-dots, labelled unless `--no-values`); the runs are grey crosses. The bands are
+$\alpha = \partial\log(Nu-1)/\partial\log Pr$ (with `--q Re`, $\gamma_4$ and $\gamma_3$
+of Re) as filled contours over (Ra, Pr), in discrete bands of `--step` (default 0.05 for
+Nu − 1, 0.025 for Re). Each exponent is a secant between neighbouring runs along one axis,
+placed at their midpoint (black dots, labelled unless `--no-values`); the runs are grey
+crosses, since a single run has no derivative.
+
+The third panel is $\beta-\alpha$ (for Re, $\gamma_4-\gamma_3-1$): zero where the quantity
+(Nu − 1, or $Pe = Re\,Pr$) is locally a function of Ra Pr alone (see
+{mod}`rbc.plots.ra_pr`). Both exponents are evaluated at the same spot: at each run with
+neighbours on both sides along both axes (centred secants between the neighbours, squares)
+and at the centre of each cell of four runs (each exponent the mean of the cell's two
+secants, diamonds). Both are exact linear combinations of $\log Q$ at the runs, so the
+standard error (from `Nu_se` or `Re_se`) accounts for runs shared by the two exponents.
+The bands are symmetric about zero, and regions where the difference is within twice its
+error of zero are hatched. The bands are
 interpolated on a Delaunay triangulation of the midpoints, with triangles whose edges are
 longer than `--max-edge` grid spacings masked, so nothing is drawn across gaps. A band
 edge is only as good as the secants either side of it: where the dots are sparse, read
