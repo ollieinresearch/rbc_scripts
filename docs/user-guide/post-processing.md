@@ -35,7 +35,8 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
   and $Re_\tau = \tfrac12 S_w^{1/2} (Ra/Pr)^{1/4}$ (with $h = H/2$), and $Re_\tau Pr$
   ({doc}`../theory/boundary-layers`). The last line repeats the integrity verdict. The PDF
   has, for each Nu and for Re, the instantaneous value (whole run in grey, the window in
-  colour, the thirds' means) and the running mean with the standard-error band.
+  colour, the thirds' means; the y range is the window's, so a transient before it can run
+  off the panel) and the running mean with the standard-error band.
 
 `integrity.txt`, `integrity.pdf`: **whether to trust them**
 : The first line is the verdict: `OK`, or `CHECK:` followed by the rules that failed.
@@ -50,10 +51,17 @@ Each is a `.txt` to read and a `.pdf` of figures, in `outputs/`
   between neighbouring block means, which should be near 0), the resolution screening
   ({doc}`../theory/resolution`; reported, not part of the verdict until `testing/`
   calibrates a threshold), the boundary-layer node counts and the flux $Nu(z)$, and each
-  health check. The PDF: per identity, the series cut into the blocks behind the standard
-  error with each block's mean, the {ref}`blocking plot <blocking-plot>` and the running
-  $\tau_\text{int}$; the whole run with the MSER-5 statistic on the same time axis and the
-  mean against the window start; then the profiles and the two resolution pages.
+  health check, including that the profile grid spans the unit height (files store z on
+  [0, 1] or, in early v3 runs, [−½, ½]; it is centred on its own midpoint either way). Its
+  last line is the run's verdict against the resolution criteria ({ref}`resolution-criteria`).
+  The PDF: per identity, the series cut into the blocks behind the standard error with
+  each block's mean, the {ref}`blocking plot <blocking-plot>` and the running
+  $\tau_\text{int}$; the whole run, the MSER-5 statistic over the starts it tries (the first
+  half of the record) and the mean against the window start; the profiles; the viscous
+  layer against distance from each wall, with the wall tangent, $\delta_u$ from the slope
+  and from the peak, and the Chebyshev nodes inside it; then the two resolution pages (the
+  second for velocity only: temperature is resolved far more easily except near Pr = 1,
+  and its numbers are in the text).
 
 `resources.txt`, `resources.pdf`: **what it cost**
 : One line per job from `jobs/jobs.csv` (cluster, nodes, ranks, wall hours, core-hours,

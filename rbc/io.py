@@ -200,7 +200,7 @@ def load_series(folder, tasks, t_min=-np.inf, t_max=np.inf, name=None, optional=
     return np.concatenate(ts), {k: _squeeze(np.concatenate(v)) for k, v in chunks.items()}
 
 
-def task_grid(folder, task, axis=-1, name=None) -> np.ndarray | None:
+def task_grid(folder, task, axis=-1, name=None, file=None) -> np.ndarray | None:
     """Grid that Dedalus attached to a task as an HDF5 dimension scale.
 
     Parameters
@@ -213,14 +213,16 @@ def task_grid(folder, task, axis=-1, name=None) -> np.ndarray | None:
         Axis of the task dataset (default: the last, z for a profile).
     name : str, optional
         Handler name.
+    file : pathlib.Path, optional
+        The set to read it from (default: the folder's first set). Give the set the data
+        came from: an earlier set may be at another resolution.
 
     Returns
     -------
     numpy.ndarray or None
         The grid, or None if no scale is attached.
     """
-    files = set_files(folder, name)
-    with h5py.File(files[0], "r") as h:
+    with h5py.File(file or set_files(folder, name)[0], "r") as h:
         d = h["tasks"][task]
         dims = d.dims[axis % d.ndim]
         return dims[0][:] if len(dims) else None

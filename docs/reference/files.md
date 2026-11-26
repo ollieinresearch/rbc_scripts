@@ -106,7 +106,9 @@ plate-flux computation is on (currently off).
 $-1/2 \dots 1/2$), `T`, `w_rms`, `uh_rms`, `u2`, `theta_rms`, `nu_z`.
 
 `outputs/profiles.json`: `Ra`, `Pr`, `nz`, the window, `Nu_wall_bot`, `Nu_wall_top`,
-`Re_rms`, the boundary-layer thicknesses and node counts, `Nu_flux_mean`,
+`Re_rms`, the boundary-layer thicknesses and node counts (empty where a thickness is not
+defined), `z_file` (the grid's range in the file), `z_span` and `z_span_expected` (its
+span after centring, and that of Gauss points on the unit height), `Nu_flux_mean`,
 `Nu_flux_spread_pct`.
 
 `outputs/spectra.json`, from {func}`rbc.spectra.cumulative.write_json`: the window, the
@@ -126,7 +128,7 @@ pair compared, with its `status`; `unused`, the runs left out and why.
 
 `criteria.json` and `criteria.txt` next to `results.csv`, from
 {func}`rbc.analysis.criteria.run`: when they were written, the tolerance, every study with
-its runs (and safety factors), verified run, values and flags, the designated points that
+its runs (safety factor, class, bound and action), verified run, dividing line, values and flags, the designated points that
 are not usable and why, the bar of each measure per dimension and the study that sets it,
 `r_max_pct` and the worst-case exponent biases; the text adds the margin and smallest grid
 of every production run.

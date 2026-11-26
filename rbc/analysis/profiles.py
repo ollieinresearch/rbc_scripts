@@ -9,7 +9,11 @@ Free-fall units, as in the simulation. Boundary-layer thicknesses (mean of botto
 top): ``delta_T`` = 1/(2 Nu) from the wall gradient; ``delta_T_rms`` and ``delta_u``,
 the distance from the wall to the peak of theta_rms and of the horizontal rms velocity;
 ``delta_u_slope``, where the wall tangent of the rms velocity reaches its peak value.
-``n_*`` is the number of Chebyshev nodes of the simulation grid inside each layer.
+``n_*`` is the number of Chebyshev nodes of the simulation grid inside each layer (empty
+when the thickness is not defined). The file's z grid is centred on its own midpoint,
+since files store it on [0, 1] or (early v3 runs) on [-1/2, 1/2]; ``z_span`` is compared
+with the span of Gauss points on the unit height, and a mismatch is a CHECK in the
+integrity report (:func:`z_span_ok`).
 ``uh_peak`` is that peak value and ``u_wall_slope`` the wall gradient of the horizontal rms
 velocity (the rms wall shear rate), so ``delta_u_slope = uh_peak / u_wall_slope``.
 
@@ -33,6 +37,40 @@ from rbc.cases import parse_run_path
 
 TASKS = ["avg_T", "avg_u_sq", "avg_v_sq", "avg_w_sq"]
 OPTIONAL = ["avg_T_sq", "havg_wT"]
+
+
+def gauss_span(m: int) -> float:
+    """Distance between the outermost of m Gauss–Chebyshev points on a unit interval: cos(π/(2m)).
+
+    Parameters
+    ----------
+    m : int
+        Number of points.
+
+    Returns
+    -------
+    float
+    """
+    return float(np.cos(np.pi / (2 * m)))
+
+
+def z_span_ok(diag: dict, tol: float = 0.01) -> bool:
+    """Whether a profile grid spans the unit height (within ``tol``, relative).
+
+    Parameters
+    ----------
+    diag : dict
+        ``profiles.json`` (``z_span``, ``z_span_expected``).
+    tol : float, optional
+        Relative tolerance.
+
+    Returns
+    -------
+    bool
+        True also when the file predates the check.
+    """
+    s, e = diag.get("z_span"), diag.get("z_span_expected")
+    return s is None or e is None or abs(s / e - 1) <= tol
 
 
 def cheb_grid(n):
@@ -154,15 +192,20 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
     t, d = io.load_series(hdir, TASKS + OPTIONAL, t0, t1, optional=optional)
     if t.size < 3:
         raise ValueError(f"{run}: only {t.size} writes after t={t0}")
-    z = io.task_grid(hdir, "avg_T")
+    first = io.plan_reads(io.set_files(hdir), t0, t1)[0][0]   # the set the window starts in
+    z = io.task_grid(hdir, "avg_T", file=first)
     if z is None and v2:
         z = legacy.z_grid(hdir, d["avg_T"].shape[-1])
     if z is None:  # older files saved z as a task
         _, zd = io.load_series(hdir, ["z_an"], t[0], t[0])
-        z = zd["z_an"][0]
+        z = np.ravel(zd["z_an"][0])
+    if z.size != d["avg_T"].shape[-1]:
+        raise ValueError(f"{first.name}: z grid of {z.size} points but profiles of {d['avg_T'].shape[-1]}")
+    z_file = (float(z.min()), float(z.max()))
+    z = z - 0.5 * (z_file[0] + z_file[1])   # centred whatever the file's convention ([0, 1] or [-1/2, 1/2])
     order = np.argsort(z)
     if v2:
-        # running time integrals: the window mean is exact; z is already in [-1/2, 1/2]
+        # running time integrals: the window mean is exact
         z = z[order]
         m = {k: ((v[-1] - v[0]) / (t[-1] - t[0]))[order] for k, v in d.items()}
         b = 0.5 - z                                     # conduction profile; T_tot = T + b
@@ -170,7 +213,7 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
             m["avg_T_sq"] = m["avg_T_sq"] + 2 * b * m["avg_T"] + b ** 2
         m["avg_T"] = m["avg_T"] + b
     else:
-        z = z[order] - 0.5
+        z = z[order]
         m = {k: io.time_mean(t, v)[order] for k, v in d.items()}
 
     T = m["avg_T"]
@@ -204,9 +247,11 @@ def compute(run: Path, t0=0.0, t1=np.inf) -> dict:
     if "theta_rms" in out:
         bl["delta_T_rms"] = _peak_dist(cheb(out["theta_rms"]))
     zs = cheb_grid(nz_sim)
-    nodes = {f"n_{k}": int(np.sum(zs + 0.5 < v)) for k, v in bl.items()}   # nodes in the bottom layer
+    nodes = {f"n_{k}": int(np.sum(zs + 0.5 < v)) if np.isfinite(v) else None   # nodes in the bottom layer
+             for k, v in bl.items()}
 
     diag = dict(Ra=Ra, Pr=Pr, nz=nz_sim, t0=float(t[0]), t1=float(t[-1]), n_writes=int(t.size),
+                z_file=z_file, z_span=float(z[-1] - z[0]), z_span_expected=gauss_span(z.size),
                 Nu_wall_bot=float(g_bot), Nu_wall_top=float(g_top), **uh,
                 **{k: float(v) for k, v in bl.items()}, **nodes)
     if "havg_wT" in m:
@@ -261,6 +306,60 @@ def figure(prof: dict):
     if "delta_u" in dg:
         title += f", $\\delta_u={dg['delta_u']:.4f}$ ({dg['n_delta_u']} nodes), $Re={dg['Re_rms']:.4g}$"
     fig.suptitle(title)
+    return fig
+
+
+def bl_figure(prof: dict):
+    """How the viscous layer and its node count are found (a page of ``integrity.pdf``).
+
+    The horizontal rms velocity against distance from each wall (bottom solid, top
+    dashed; the Chebyshev interpolant the derivatives come from), up to three layer
+    thicknesses: the wall tangent of slope ``u_wall_slope`` (mean of the two walls) up to
+    the peak value ``uh_peak``, where it defines ``delta_u_slope``; the distance
+    ``delta_u`` to the peak; and the Chebyshev nodes of the simulation grid as ticks,
+    filled inside ``delta_u_slope``. The thicknesses are means over the two walls.
+
+    Parameters
+    ----------
+    prof : dict
+        Output of :func:`compute`, with ``uh_rms``.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or None
+        None without the horizontal velocity.
+    """
+    import matplotlib.pyplot as plt
+    from rbc import style
+
+    dg = prof["diag"]
+    if "uh_rms" not in prof or not np.isfinite(dg.get("delta_u_slope", np.nan)):
+        return None
+    style.use("diag")
+    z = prof["z"]
+    uc = Chebyshev.fit(z, prof["uh_rms"], deg=z.size - 1, domain=[-0.5, 0.5])
+    du, ds, peak, slope = dg["delta_u"], dg["delta_u_slope"], dg["uh_peak"], dg["u_wall_slope"]
+    top = min(0.5, 3 * max(du, ds))
+    d = np.linspace(0, top, 2001)
+    fig, ax = plt.subplots(figsize=(9, 5.5), layout="constrained")
+    ax.plot(uc(-0.5 + d), d, color="C0", lw=1.3, label="bottom wall")
+    ax.plot(uc(0.5 - d), d, color="C0", lw=1.3, ls="--", label="top wall")
+    ax.plot([0, peak], [0, peak / slope], color="C3", lw=1, label="wall tangent (mean slope)")
+    ax.axvline(peak, color="0.5", lw=0.8, ls=":", label=f"peak {peak:.4g}")
+    ax.axhline(ds, color="C3", lw=1, ls="-.", label=rf"$\delta_u$ (slope) $= {ds:.4f}$")
+    ax.axhline(du, color="C2", lw=1, ls="--", label=rf"$\delta_u$ (peak) $= {du:.4f}$")
+    nodes = cheb_grid(int(dg["nz"])) + 0.5
+    nodes = nodes[nodes <= top]
+    inside = nodes < ds
+    ax.plot(np.zeros(inside.sum()), nodes[inside], "_", color="k", ms=14, mew=1.5,
+            label=f"{int(inside.sum())} nodes inside (slope)", clip_on=False)
+    ax.plot(np.zeros((~inside).sum()), nodes[~inside], "_", color="0.6", ms=9, mew=1, clip_on=False)
+    ax.set_xlim(0, 1.1 * max(peak, float(np.max(uc(-0.5 + d))), float(np.max(uc(0.5 - d)))))
+    ax.set_ylim(0, top)
+    ax.set_xlabel(r"$\sqrt{\overline{u^2+v^2}}$")
+    ax.set_ylabel("distance from the wall")
+    ax.set_title(f"Viscous boundary layer, $N_z = {int(dg['nz'])}$ (ticks: Chebyshev nodes)")
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1))
     return fig
 
 

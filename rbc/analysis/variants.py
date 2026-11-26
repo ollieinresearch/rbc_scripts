@@ -32,16 +32,16 @@ Code pairs
     ``B_code``, but not added to ``B_sys``: it compares two codes, not a numerical
     parameter of one. v2 runs form their own resolution and timestep groups.
 
-For a pair, with Q = Nu - 1 from ⟨wT⟩ (⟨|∇T|²⟩ is reported alongside)::
+For a pair, with Q = Nu - 1 from ⟨wT⟩ (``⟨|∇T|²⟩`` is reported alongside)::
 
     delta = Q_b - Q_a,   sigma = sqrt(se_a² + se_b²),   bound = |delta| + 2 sigma
 
-``bound`` is a 95% upper bound on |delta|, used as the bias bound of both runs. For the
+``bound`` is a 95% upper bound on ``|delta|``, used as the bias bound of both runs. For the
 finest run this is conservative: with exponential convergence its own error is a small
 fraction of the difference to a coarser run. A pair ``agrees`` if bound ≤ tol (Nu - 1):
 the confidence interval of delta lies inside ±tol, an equivalence test (two one-sided
 tests, Schuirmann 1987), so a pair too noisy to show agreement does not agree.
-``status`` refines this: ``good`` (agrees), ``bad`` (|delta| - 2 sigma > tol, shown to
+``status`` refines this: ``good`` (agrees), ``bad`` (``|delta| - 2 sigma > tol``, shown to
 differ), otherwise ``likely good`` or ``likely bad`` by the point estimate. Per run: ``B_res`` (from its resolution pair), ``B_dt`` (largest bound of
 its timestep pairs) and ``B_sys = B_res + B_dt``, added linearly because they are biases,
 not random errors. All bounds are in Nu units (the same for Nu and Nu - 1).
@@ -199,8 +199,8 @@ def status(d: float, s: float, tol: float) -> str:
     Returns
     -------
     str
-        ``good`` if |d| + 2s <= tol (shown to be within tol), ``bad`` if |d| - 2s > tol
-        (shown to be outside it), else ``likely good`` or ``likely bad`` by |d| <= tol.
+        ``good`` if ``|d|`` + 2s <= tol (shown to be within tol), ``bad`` if ``|d|`` - 2s > tol
+        (shown to be outside it), else ``likely good`` or ``likely bad`` by ``|d|`` <= tol.
     """
     if abs(d) + 2 * s <= tol:
         return "good"

@@ -200,18 +200,30 @@ result to the rest. It is run by {mod}`rbc.collect` and writes `criteria.txt` an
    compared with the finest one, on Nu from $\langle wT\rangle$, by the equivalence test
    of {ref}`resolution-error-budget`. A marked point with fewer than two converged
    resolutions is listed as not usable, with the reason.
-2. **The verified run** of a study is the coarsest run that, together with every
-   converged run between it and the finest, is `good` (shown to be within the tolerance).
-3. **Its measures** are taken: nodes in the viscous layer (`n_delta_u_slope`), and
+2. **Each comparison is classed** ($\delta$ the difference from the finest run, $\sigma$ its
+   standard error, both in % of $Nu - 1$; $\varepsilon$ the tolerance, 1%): `good` if
+   $|\delta| + 2\sigma \le \varepsilon$ (the ±2σ interval lies inside ±ε), `bad` if
+   $|\delta| - 2\sigma > \varepsilon$ (it lies outside), otherwise `likely good` or `likely bad`
+   by $|\delta|$ against $\varepsilon$.
+3. **The verified run**, assuming more resolution never hurts, is the cheapest `good` run
+   that has a `good` or `likely good` run finer than it (corroboration: one comparison
+   alone could be lucky) and no `bad` run finer than it (that would contradict the
+   assumption, and is flagged). "Finer" means at least as fine in both $N_z$ and $N_x$:
+   with different aspect ratios a run with more modes can still be coarser in one
+   direction. Noisy runs (`likely good`, `likely bad`) never block it. A `bad` run coarser
+   than it is the **dividing line**; without one the verified run is taken as the dividing
+   line and the study is flagged "needs a coarser run" (its bar can then only be stricter
+   than needed). A study with no verified run sets no bar.
+4. **Its measures** are taken: nodes in the viscous layer (`n_delta_u_slope`), and
    $k_\text{max}\eta$ horizontally (the smaller of x and y) and vertically. Each comes from
    a physical argument whose definition carries the Ra and Pr dependence, which is what
    lets it transfer between points. Decades are not used: they locate the truncation but
    do not measure its cost (above).
-4. **The bar** of each measure is its largest value over the studies of the same
+5. **The bar** of each measure is its largest value over the studies of the same
    dimension, and `criteria.txt` names the study that sets it. Each run gets
    `crit_<measure>` (its value over the bar), `crit_margin` (the smallest), `crit_limit`
    and `crit_pass`.
-5. **The smallest grid** that meets every bar at the run's own Nu and $\delta_u$ is
+6. **The smallest grid** that meets every bar at the run's own Nu and $\delta_u$ is
    `crit_nz_min` (with `crit_nz_by`, the measure that sets it) and `crit_nx_min`. With
    $\eta = (Pr^2/(Ra(Nu-1)))^{1/4}$: horizontally $k_\text{max}\eta = \pi\eta N_x/L$, so
    $N_x \ge \text{bar}\cdot L/(\pi\eta)$; vertically, the smallest $N_z$ whose largest
@@ -228,15 +240,16 @@ meaningful distance; and not the loosest, which would assume the measure capture
 everything that changes between points. Being at least as resolved as every verified run
 assumes only that the measures do not get easier to satisfy elsewhere.
 
-Three cases are flagged. **All agree**: every coarser run is `good` or `likely good`, so
-the coarsest run tried still agrees and the study's bar may be stricter than needed (a
-coarser run would show where it fails). **None agree**: every coarser run is `likely bad`
-or `bad`, so the finest run is unverified and its values are only a lower bound on what is
-needed. **Needs longer averaging: <run>**: the chain of good runs stops at a run whose
-comparison is too noisy to decide (`likely good` or `likely bad`); averaging that run
-longer is what moves the study on. The rule is not relaxed for it: a noisy run between two
-good ones is not evidence either way. Without a verified run a study uses the finest
-run's values, marked unverified.
+Each noisy comparison gets an action with the averaging it needs, if $\delta$ holds and
+both runs are averaged $f$ times longer ($\sigma \propto 1/\sqrt T$): a `likely good` run
+becomes `good` once $\sigma \le (\varepsilon - |\delta|)/2$, so
+$f = (\sigma / ((\varepsilon - |\delta|)/2))^2$, "longer averaging (≈f×)"; a `likely bad` run is
+"probably under-resolved", and $f = (\sigma/((|\delta| - \varepsilon)/2))^2$ confirms it. The
+study's flags group them by what deciding them could change: **could verify the study**,
+**could lower the bar** (a `likely good` run not finer than the verified one), **could set
+the dividing line**, or **would not change the bar**, so averaging time goes where it
+matters. Other flags: **needs a coarser run**, **contradiction** (a `bad` run finer than a
+`good` one) and **no verified run**.
 
 Every run gets `outputs/criteria.txt`, the overview of that run: convergence (and the flag
 when `converged_stat` passes but the thirds check fails), whether it is the production

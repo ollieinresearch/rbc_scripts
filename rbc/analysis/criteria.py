@@ -9,11 +9,17 @@ listed as not used. Each coarser converged run is compared with the finest on Nu
 
     delta = Nu - Nu_ref,   sigma = sqrt(se² + se_ref²),   bound = |delta| + 2 sigma
 
-in percent of Nu_ref - 1, classed by :func:`rbc.analysis.variants.status` (``good``:
-bound <= tol, an equivalence test). The study's **verified run** is the coarsest run that,
-with every converged run between it and the reference, is ``good``; the study's value of
-each measure is that run's. With no verified run the reference's value is used, marked
-unverified. A designated point that cannot form a study is listed with the reason.
+in percent of Nu_ref - 1, classed by :func:`rbc.analysis.variants.status`: ``good`` if
+the ±2 sigma interval lies inside ±tol (bound <= tol, an equivalence test), ``bad`` if it
+lies outside, else ``likely good`` or ``likely bad`` by ``|delta|`` against tol.
+
+Assuming more resolution never hurts, the study's **verified run** (:func:`verify`) is
+the cheapest ``good`` run with a ``good`` or ``likely good`` run finer than it to
+corroborate it and no ``bad`` run finer than it ("finer": at least as fine in both N_z
+and N_x, :func:`finer`); the study's value of each measure is that run's. Noisy runs
+never block it. A ``bad`` run coarser than it is the **dividing line**. A study without
+a verified run sets no bar. A designated point that cannot form a study is listed with
+the reason.
 
 The **bar** of each measure (:data:`MEASURES`) is its largest value over the studies of
 the same dimension, naming the study that sets it: a run at least as resolved as every
@@ -23,13 +29,19 @@ the bar), ``crit_margin`` (the smallest), ``crit_limit`` (which measure), ``crit
 its own Nu and delta_u: ``crit_nz_min`` (with ``crit_nz_by``, the measure that sets it) and
 ``crit_nx_min`` (:func:`min_grid`).
 
-Flags
-    ``all agree``: every coarser converged run is ``good`` or ``likely good``, so the
-    coarsest run tried still agrees and the study's values may be stricter than needed.
-    ``none agree``: every coarser run is ``likely bad`` or ``bad``, so the reference is
-    unverified and its values only a lower bound on what is needed.
-    ``needs longer averaging: <label>``: the chain of good runs stops at a run whose
-    comparison is too noisy to decide (``likely good`` or ``likely bad``).
+Flags and actions
+    ``needs a coarser run``: no ``bad`` run below the verified one, which is then taken
+    as the dividing line (its values can only be stricter than needed).
+    ``contradiction``: a ``bad`` run finer than a ``good`` one.
+    ``no verified run``: no ``good`` run, or none corroborated.
+    Per run (:func:`action`): ``longer averaging (≈f x)`` for a ``likely good`` run and
+    ``probably under-resolved (≈f x to confirm)`` for a ``likely bad`` one, f being how
+    much longer both runs of the pair must be averaged to decide it if delta holds. The
+    flags group them by what deciding them could change: ``could verify the study`` (a
+    ``likely good`` run where none is verified), ``could lower the bar`` (a
+    ``likely good`` run not finer than the verified one), ``could set the dividing line``
+    (a ``likely bad`` run coarser than it, while there is none), or ``would not change
+    the bar``.
 
 Exponent bias
     ``r_max`` is the largest bound (in % of Nu - 1) of the verified runs: a run that
@@ -264,26 +276,124 @@ def studies(df: pd.DataFrame, cases: pd.DataFrame, tol: float = TOL_PCT) -> tupl
                 s = 100 * float(np.hypot(r["Nu_se"], ref["Nu_se"])) / q1
                 e.update(delta_pct=d, sigma_pct=s, bound_pct=abs(d) + 2 * s, status=status(d, s, tol))
             runs.append(e)
-        coarser = [e for e in runs if e["status"] in ("good", "likely good", "likely bad", "bad")]
-        verified, flags = None, []
-        for e in reversed(coarser):
-            if e["status"] != "good":
-                if e["status"] in ("likely good", "likely bad"):
-                    flags.append(f"needs longer averaging: {e['label']}")
-                break
-            verified = e
-        sts = {e["status"] for e in coarser}
-        if sts <= {"good", "likely good"}:
-            flags.insert(0, "all agree")
-        elif sts <= {"likely bad", "bad"}:
-            flags.insert(0, "none agree")
-        basis = verified["label"] if verified else ref["label"]
-        bi = g.index[g["label"] == basis][0]
+        for e, (_, r) in zip(runs, g.iterrows()):
+            e["grid"] = float(r["grid"])
+            e["action"] = action(e, tol)
+        verified, divider, flags = verify([e for e in runs if e["status"] in CLASSES])
+        basis = verified["label"] if verified else None
+        bi = g.index[g["label"] == basis][0] if basis else None
         out.append(dict(point=point, dim=int(dim), log_ra=float(lra), log_pr=float(lpr), ref=ref["label"], runs=runs,
-                        verified=verified and verified["label"], basis=basis,
-                        values={k: float(m.loc[bi, k]) for k in MEASURES},
+                        verified=basis, basis=basis, divider=divider and divider["label"],
+                        values={k: float(m.loc[bi, k]) if basis else np.nan for k in MEASURES},
                         r_pct=verified["bound_pct"] if verified else np.nan, flags=flags))
     return out, unusable
+
+
+#: Classes of a comparison with the reference (:func:`rbc.analysis.variants.status`).
+CLASSES = ("good", "likely good", "likely bad", "bad")
+#: Largest averaging factor printed as a number.
+F_MAX = 20.0
+
+
+def finer(a: dict, b: dict) -> bool:
+    """Whether run ``a`` is at least as fine as ``b`` in both N_z and N_x, and not the same grid.
+
+    Parameters
+    ----------
+    a, b : dict
+        Study run entries (``nz``, ``nx``; N_x defaults to 2 N_z).
+
+    Returns
+    -------
+    bool
+    """
+    ax, bx = a["nx"] or 2 * a["nz"], b["nx"] or 2 * b["nz"]
+    return a["nz"] >= b["nz"] and ax >= bx and (a["nz"], ax) != (b["nz"], bx)
+
+
+def action(e: dict, tol: float) -> str:
+    """What a noisy comparison needs, with the averaging factor if δ holds.
+
+    σ ∝ 1/√T with both runs averaged f times longer: a ``likely good`` run becomes
+    ``good`` when ``σ ≤ (tol - |δ|)/2``, so ``f = (σ / ((tol - |δ|)/2))²``; a ``likely bad``
+    one becomes ``bad`` when ``σ ≤ (|δ| - tol)/2``.
+
+    Parameters
+    ----------
+    e : dict
+        Study run entry.
+    tol : float
+        Tolerance, % of Nu - 1.
+
+    Returns
+    -------
+    str
+        Empty for ``good``, ``bad``, the reference and runs not compared.
+    """
+    st, d, s = e["status"], abs(e["delta_pct"]), e["sigma_pct"]
+    if st not in ("likely good", "likely bad"):
+        return ""
+    need = (tol - d) / 2 if st == "likely good" else (d - tol) / 2
+    f = (s / need) ** 2 if need > 0 else np.inf
+    times = f"≈{f:.1f}x" if f <= F_MAX else f">{F_MAX:g}x"
+    return f"longer averaging ({times})" if st == "likely good" else f"probably under-resolved ({times} to confirm)"
+
+
+def verify(runs: list[dict]) -> tuple[dict | None, dict | None, list[str]]:
+    """The verified run of a study, its dividing line and the study's flags.
+
+    Assuming more resolution never hurts: the verified run is the cheapest (fewest modes)
+    ``good`` run with a ``good`` or ``likely good`` run finer than it (:func:`finer`) to
+    corroborate it, and no ``bad`` run finer than it (that would contradict the
+    assumption; it is flagged). ``likely good`` and ``likely bad`` runs never block it.
+    The dividing line is a ``bad`` run coarser than the verified one.
+
+    Parameters
+    ----------
+    runs : list of dict
+        Study run entries compared with the reference (``status`` in :data:`CLASSES`).
+
+    Returns
+    -------
+    verified : dict or None
+    divider : dict or None
+        The finest ``bad`` run coarser than the verified one.
+    flags : list of str
+    """
+    good = [e for e in runs if e["status"] == "good"]
+    bad = [e for e in runs if e["status"] == "bad"]
+    flags = []
+    for e in good:
+        above = [b["label"] for b in bad if finer(b, e)]
+        if above:
+            flags.append(f"contradiction: {', '.join(above)} bad but coarser {e['label']} good")
+    ok = [e for e in good if not any(finer(b, e) for b in bad)
+          and any(finer(c, e) for c in runs if c["status"] in ("good", "likely good"))]
+    verified = min(ok, key=lambda e: (e["grid"], e["label"])) if ok else None
+    divider = None
+    if verified:
+        below = [b for b in bad if finer(verified, b)]
+        divider = max(below, key=lambda e: (e["grid"], e["label"])) if below else None
+        if divider is None:
+            flags.append(f"needs a coarser run: none below {verified['label']} is bad")
+    elif good:
+        flags.append("no verified run: no good run has a good or likely good finer run to corroborate it "
+                     f"({', '.join(e['label'] for e in good)})")
+    else:
+        flags.append("no verified run: no run is good (needs longer averaging or a finer run)")
+    noisy = [e for e in runs if e.get("action")]
+    groups = {"could verify the study": [], "could lower the bar": [], "could set the dividing line": [],
+              "would not change the bar": []}
+    for e in noisy:
+        if verified is None:
+            key = "could verify the study" if e["status"] == "likely good" else "could set the dividing line"
+        elif e["status"] == "likely good":
+            key = "would not change the bar" if finer(e, verified) else "could lower the bar"
+        else:
+            key = "could set the dividing line" if finer(verified, e) and divider is None else "would not change the bar"
+        groups[key].append(f"{e['label']} {e['action']}")
+    flags += [f"{k}: {'; '.join(v)}" for k, v in groups.items() if v]
+    return verified, divider, flags
 
 
 def bars(st: list[dict]) -> dict:
@@ -408,13 +518,17 @@ def report(df: pd.DataFrame, st: list[dict], unusable: list, b: dict, tol: float
          f"Studies (points with res_check = 1; Nu from <wT> against the finest converged run; good if "
          f"|delta| + 2 sigma <= {tol:g}% of Nu-1):"]
     for s in st:
-        L.append(f"  ({s['point']})  reference {s['ref']}" + (f"  FLAG: {'; '.join(s['flags'])}" if s["flags"] else ""))
+        L.append(f"  ({s['point']})  reference {s['ref']}")
         for e in s["runs"]:
+            mark = "  <- verified" if e["label"] == s["verified"] else ("  <- dividing line"
+                                                                       if e["label"] == s.get("divider") else "")
             L.append(f"    {e['label']:<26}safety {_g(e['safety'], '.3g'):<7}{e['status']:<13}"
                      + ("" if not np.isfinite(e["delta_pct"]) else
-                        f"delta {e['delta_pct']:+8.3f}%  sigma {e['sigma_pct']:6.3f}%  bound {e['bound_pct']:6.3f}%"))
-        L.append(f"    values from {s['basis']}" + ("" if s["verified"] else " (unverified: no coarser run is good)")
-                 + ": " + ", ".join(f"{MEASURES[k]} {_g(v)}" for k, v in s["values"].items()))
+                        f"delta {e['delta_pct']:+8.3f}%  sigma {e['sigma_pct']:6.3f}%  bound {e['bound_pct']:6.3f}%")
+                     + mark + (f"  {e['action']}" if e.get("action") else ""))
+        L.append(f"    values from {s['verified']}: " + ", ".join(f"{MEASURES[k]} {_g(v)}" for k, v in s["values"].items())
+                 if s["verified"] else "    no verified run: sets no bars")
+        L += [f"    FLAG: {f}" for f in s["flags"]]
     if not st:
         L.append("  none")
     if unusable:
@@ -481,11 +595,13 @@ def run_text(r, rec: dict | None) -> str:
     for s in rec.get("studies", []):
         if (s["dim"], s["log_ra"], s["log_pr"]) == (get("dim"), get("log_ra"), get("log_pr")):
             e = next((e for e in s["runs"] if e["label"] == get("label")), None)
-            L.append(f"Study point: reference {s['ref']}, values from {s['basis']}"
-                     + ("" if s["verified"] else " (unverified)") + (f"; FLAG: {'; '.join(s['flags'])}" if s["flags"] else ""))
+            L.append(f"Study point: reference {s['ref']}, " + (f"verified {s['verified']}" if s["verified"] else
+                     "no verified run (sets no bars)") + (f", dividing line {s['divider']}" if s.get("divider") else ""))
+            L += [f"  FLAG: {f}" for f in s["flags"]]
             if e:
                 L.append(f"  this run: {e['status']}" + ("" if e.get("bound_pct") is None else
-                         f", delta {e['delta_pct']:+.3f}%, bound {e['bound_pct']:.3f}% of Nu-1"))
+                         f", delta {e['delta_pct']:+.3f}%, bound {e['bound_pct']:.3f}% of Nu-1")
+                         + (f"; {e['action']}" if e.get("action") else ""))
     for p, why in rec.get("unusable", []):
         if p == f"{get('dim'):g}, {get('log_ra'):g}, {get('log_pr'):g}":
             L.append(f"Study point, not usable: {why}")

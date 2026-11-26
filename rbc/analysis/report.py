@@ -423,8 +423,30 @@ def _thin(n: int, max_pts: int = 20000) -> int:
     return max(1, n // max_pts)
 
 
+def _ylim(y: np.ndarray, pad: float = 0.05) -> tuple[float, float]:
+    """Axis limits enclosing ``y`` with a margin of ``pad`` of its range on each side.
+
+    Parameters
+    ----------
+    y : numpy.ndarray
+        Values (NaN ignored).
+    pad : float, optional
+        Margin, as a fraction of the range.
+
+    Returns
+    -------
+    tuple of float
+    """
+    lo, hi = float(np.nanmin(y)), float(np.nanmax(y))
+    m = pad * (hi - lo) or pad * max(abs(hi), 1.0)
+    return lo - m, hi + m
+
+
 def observables_figure(res: dict, s: dict):
     """``observables.pdf``: instantaneous and running-mean Nu (each identity) and Re.
+
+    The instantaneous panels take their y range from the window only, so a transient
+    before it (drawn in grey) may run off the panel.
 
     Parameters
     ----------
@@ -447,6 +469,7 @@ def observables_figure(res: dict, s: dict):
             scale = np.sqrt(res["Ra"] / res["Pr"])
             ax[0].plot(ta[::ka], scale * np.sqrt(s["K_all"][::ka]), lw=0.5, color="0.6", label="whole run")
             ax[0].plot(t[::k], scale * np.sqrt(inst[::k]), lw=0.6, color="C0", label="window")
+            ax[0].set_ylim(*_ylim(scale * np.sqrt(inst)))
             ax[0].set_ylabel(r"$Re(t)$")
             val, se, name = res["Re"]["Re"], res["Re"]["se"], r"$Re$"
         else:
@@ -454,6 +477,7 @@ def observables_figure(res: dict, s: dict):
             if key in s["nu_all"]:
                 ax[0].plot(ta[::ka], s["nu_all"][key][::ka], lw=0.5, color="0.6", label="whole run")
             ax[0].plot(t[::k], inst[::k], lw=0.6, color="C0", label="window")
+            ax[0].set_ylim(*_ylim(inst))
             for (a, b), v in zip(nm.section_bounds(t, nm.N_SECTIONS), r["sections"]):
                 ax[0].hlines(v, t[a], t[b], color="k", lw=1)
             ax[0].set_ylabel(f"$Nu$ via {nm.QOI[key][1]}")
@@ -478,7 +502,7 @@ def convergence_figure(res: dict, s: dict):
     error (alternate blocks shaded, each block's mean as a segment, the ±SE band); the
     blocking plot (SE against block length, the chosen length marked); the running
     τ_int. Last row: the whole run with the window start and the MSER-5 point, the MSER-5
-    statistic on the same time axis, and the mean against the window start, with the band
+    statistic over the starts it tries (the first half of the record), and the mean against the window start, with the band
     for its difference from the mean over the window used
     (:func:`rbc.analysis.nusselt.t0_scan`).
 
@@ -535,17 +559,21 @@ def convergence_figure(res: dict, s: dict):
     ta = s["t_all"]
     ka = _thin(ta.size)
     ax0, ax1, ax2 = axes[-1]
+    span = []
     for c, key in enumerate(q):
         ax0.plot(ta[::ka], s["nu_all"][key][::ka], lw=0.5, color=f"C{c}", label=nm.QOI[key][1])
         st, stat = s["mser"][key]
         if stat.size:
             ax1.plot(st, stat, color=f"C{c}", lw=0.9, label=nm.QOI[key][1])
             ax1.plot(st[np.argmin(stat)], stat.min(), "v", color=f"C{c}", ms=7)
+            span += [st[0], st[-1]]
     for ax in (ax0, ax1):
         ax.axvline(res["t0"], color="0.3", ls="--", lw=0.8, label="window start")
         ax.axvline(res["t0_mser"], color="C3", ls=":", lw=1, label="MSER-5")
         ax.set_xlabel(r"$t$")
-    ax1.sharex(ax0)
+    if span:   # MSER-5 only tries starts in the first half of the record
+        pad = 0.02 * (max(span) - min(span))
+        ax1.set_xlim(min(span) - pad, max(span) + pad)
     ax0.set_ylabel("$Nu$, whole run")
     ax0.legend(fontsize=8)
     ax1.set_yscale("log")
@@ -632,6 +660,11 @@ def write(run: Path, res: dict | None = None, series: dict | None = None, prof: 
         raise FileNotFoundError(f"{out / 'nusselt.json'} is missing: run the analysis first")
     pj, rs = _read(out / "profiles.json"), _read(out / "resolution.json")
     checks = health(run, res)
+    if pj and "z_span" in pj:
+        from rbc.analysis.profiles import z_span_ok
+        lo, hi = pj["z_file"]
+        checks.append((z_span_ok(pj), f"profile z grid: file range [{lo:.4g}, {hi:.4g}], span {pj['z_span']:.5f} "
+                                      f"(unit height: {pj['z_span_expected']:.5f})"))
     verd = verdict(res, checks)
     (out / "observables.txt").write_text("\n".join(observables_text(run, res, pj, verd)) + "\n")
     (out / "integrity.txt").write_text("\n".join(integrity_text(run, res, pj, rs, checks, verd)) + "\n")
@@ -649,13 +682,16 @@ def write(run: Path, res: dict | None = None, series: dict | None = None, prof: 
         fig.savefig(out / "observables.pdf")
         plt.close(fig)
         figs = [convergence_figure(res, series)]
-        if prof is None and (run / "horizontal_analysis").exists() and pj:
+        if prof is None and pj and profiles.source(run):
             try:
                 prof = profiles.compute(run, pj["t0"], pj["t1"])
             except (FileNotFoundError, KeyError, ValueError):
                 prof = None
         if prof is not None:
             figs.append(profiles.figure(prof))
+            bl = profiles.bl_figure(prof)
+            if bl is not None:
+                figs.append(bl)
         if resol is None and rs and (run / "spectra").exists():
             resol = resolution.compute(run, res["t0"])
         if resol is not None:

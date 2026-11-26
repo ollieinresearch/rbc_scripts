@@ -395,8 +395,10 @@ def figures(s: dict, spec: dict, window: tuple, band: bool = True) -> list:
     """The two resolution pages (``resolution.pdf``, and pages of ``integrity.pdf``).
 
     Page 1: the time-averaged x, y and z spectra of each field, with n² E (scaled to the
-    same peak) and, in z, the mean-profile spectrum. Page 2: decades with ±2 SE against
-    the target, the decades of single writes over time, and π η / Δ per direction.
+    same peak) and, in z, the mean-profile spectrum. Page 2, velocity only (temperature
+    is resolved far more easily except near Pr = 1, and would set the scales; its numbers
+    are in the text): decades with ±2 SE against the target, the decades of single
+    writes over time, and π η / Δ per direction.
 
     Parameters
     ----------
@@ -450,31 +452,28 @@ def figures(s: dict, spec: dict, window: tuple, band: bool = True) -> list:
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.8), layout="constrained")
     ax = axes[0]
     labels, k = [], 0
-    for fld in cs.FIELDS:
-        for d in DIRS + ("meanz",):
-            r = spec[fld][d]
-            ax.errorbar(k, r["D"], yerr=2 * r["D_se"], fmt="o", capsize=3,
-                        color="C0" if fld == "vel" else "C2", mfc="none" if d == "meanz" else None)
-            ax.plot(k, r["Dk2"], "x", color="0.4")
-            labels.append(f"{fld}\n{d}")
-            k += 1
+    for d in DIRS + ("meanz",):
+        r = spec["vel"][d]
+        ax.errorbar(k, r["D"], yerr=2 * r["D_se"], fmt="o", capsize=3, color="C0",
+                    mfc="none" if d == "meanz" else None)
+        ax.plot(k, r["Dk2"], "x", color="0.4")
+        labels.append(d)
+        k += 1
     ax.axhline(s["target"], color="C3", ls="--", lw=1)
     ax.set_xticks(range(k), labels, fontsize=7)
-    ax.set_ylabel("decades (±2 SE); x: Dk2")
+    ax.set_ylabel("velocity decades (±2 SE); x: Dk2")
     ax.set_title(f"screen: {s['screen']}")
     ax = axes[1]
-    for fld, c in zip(cs.FIELDS, ("C0", "C2")):
-        for d, ls in zip(DIRS, ("-", "--", ":")):
-            ax.plot(time, spec[fld][d]["D_t"], ls=ls, color=c, lw=0.7, label=f"{fld} {d}")
+    for d, ls in zip(DIRS, ("-", "--", ":")):
+        ax.plot(time, spec["vel"][d]["D_t"], ls=ls, color="C0", lw=0.7, label=f"velocity {d}")
     ax.axhline(s["target"], color="C3", ls="--", lw=1)
     ax.set_xlabel("$t$")
-    ax.set_ylabel("decades of single writes")
-    ax.legend(fontsize=7, ncol=2)
+    ax.set_ylabel("velocity decades of single writes")
+    ax.legend(fontsize=7)
     ax = axes[2]
     if "eta" in s:
         x = np.arange(len(DIRS))
-        ax.bar(x - 0.18, [s[f"kmax_eta_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta/\Delta$")
-        ax.bar(x + 0.18, [s[f"kmax_etaT_{d}"] for d in DIRS], 0.36, label=r"$\pi\eta_T/\Delta$")
+        ax.bar(x, [s[f"kmax_eta_{d}"] for d in DIRS], 0.5, label=r"$\pi\eta/\Delta$")
         ax.axhline(1, color="C3", ls="--", lw=1, label="Grötzbach")
         ax.axhline(1.5, color="C3", ls=":", lw=1, label="strict")
         ax.set_xticks(x, ["x", "y", "z (mid)"])
